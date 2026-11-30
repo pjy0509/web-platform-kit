@@ -625,7 +625,7 @@
         <p class="tagline">
             Resolves <code>os</code>, <code>browser</code>, <code>engine</code> and <code>device</code>
             from the UA string, then refines the result with User-Agent Client Hints when they are
-            available. Everything below is read live from the library running in this page.
+            available. Also describes the graphics adapter through <code>gpu</code>. Everything below is read live from the library running in this page.
         </p>
         <div class="install"><span>$</span> npm install web-platform-kit</div>
     </header>
@@ -634,7 +634,8 @@
         <h2>Detection</h2>
         <p class="hint">
             Parsed from the UA string synchronously, so every field is readable immediately. A value shown
-            as <code>null</code> could not be detected here.
+            as <code>null</code> could not be detected here. <code>gpu</code> is the exception: it is
+            looked up from WebGL / WebGPU on first read rather than parsed from the UA.
         </p>
         <div class="panel">
             <pre class="code"><code class="language-typescript">readonly version: string;
@@ -647,13 +648,24 @@ get webview(): boolean;
 get inAppBrowser(): InAppBrowsers | null;
 get node(): boolean;
 get standalone(): boolean;
+get gpu(): GPU;
+get gpuReady(): Promise&lt;void&gt;;
 
 interface NameVersionPair&lt;T&gt; {
     readonly name: T;
     readonly version: string;
 }
 
-type OS = 'unknown' | 'windows' | 'macos' | 'android' | 'ios';
+interface GPU {
+    readonly vendor: string;       // 'apple' | 'nvidia' | 'amd' | 'intel' | 'qualcomm' | 'arm' | … | ''
+    readonly architecture: string; // WebGPU
+    readonly device: string;       // WebGPU
+    readonly description: string;  // WebGPU
+    readonly renderer: string;     // WebGL unmasked renderer
+    readonly software: boolean;
+}
+
+type OS = 'unknown' | 'windows' | 'macos' | 'android' | 'ios' | 'linux';
 type Browsers = 'unknown' | 'chrome' | 'safari' | 'edge' | 'firefox' | 'opera' | 'ie' | 'samsung';
 type Engines = 'unknown' | 'edgeHtml' | 'arkWeb' | 'blink' | 'presto' | 'webKit' | 'trident' | 'netFront' | 'khtml' | 'tasman' | 'gecko';
 type Devices = 'unknown' | 'mobile' | 'tablet' | 'desktop';
@@ -676,6 +688,27 @@ whenReady(callback: () =&gt; void): void;</code></pre>
             <div class="field">
                 <span class="outlabel">state</span>
                 <div class="out" id="ready-out"></div>
+            </div>
+        </div>
+    </section>
+
+    <section>
+        <h2>gpu / gpuReady</h2>
+        <p class="hint">
+            Nothing GPU-related runs at import. The first read takes a synchronous WebGL reading, then
+            WebGPU refines it in the background; <code>gpuReady</code> settles (or gives up after 2 s)
+            once that lookup is done. A <code>userAgent</code> override does not change it.
+        </p>
+        <div class="panel">
+            <pre class="code"><code class="language-typescript">get gpu(): GPU;
+get gpuReady(): Promise&lt;void&gt;;</code></pre>
+            <div class="field">
+                <span class="outlabel">first read</span>
+                <div class="out" id="gpu-sync"></div>
+            </div>
+            <div class="field">
+                <span class="outlabel">after gpuReady</span>
+                <div class="out" id="gpu-ready">pending</div>
             </div>
         </div>
     </section>
@@ -705,7 +738,8 @@ reset(): void;</code></pre>
                     <a href="#" data-ua="Mozilla/5.0 (Linux; Android 14; SM-S928N Build/UP1A.231005.007; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.6478.71 Mobile Safari/537.36 KAKAOTALK 25.1.2">KakaoTalk in-app</a> &middot;
                     <a href="#" data-ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36">Windows Chrome</a> &middot;
                     <a href="#" data-ua="Mozilla/5.0 (Windows NT 6.1; Trident/7.0; rv:11.0) like Gecko">IE 11</a> &middot;
-                    <a href="#" data-ua="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15">macOS Safari</a>
+                    <a href="#" data-ua="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15">macOS Safari</a> &middot;
+                    <a href="#" data-ua="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36">Linux Chrome</a>
                 </p>
             </div>
         </div>
@@ -787,9 +821,9 @@ reset(): void;</code></pre>
             return null;
         });
 
-    load('https://unpkg.com/web-platform-kit@0.0.5/dist/platform-kit.umd.min.js')
+    load('https://unpkg.com/web-platform-kit@0.0.6/dist/platform-kit.umd.min.js')
         .catch(function () {
-            return load('https://cdn.jsdelivr.net/npm/web-platform-kit@0.0.5/dist/platform-kit.umd.min.js');
+            return load('https://cdn.jsdelivr.net/npm/web-platform-kit@0.0.6/dist/platform-kit.umd.min.js');
         })
         .then(boot)
         .catch(function (error) {
@@ -863,7 +897,8 @@ reset(): void;</code></pre>
             row('webview', plain(function () { return PlatformKit.webview; })),
             row('inAppBrowser', plain(function () { return PlatformKit.inAppBrowser; })),
             row('node', plain(function () { return PlatformKit.node; })),
-            row('standalone', plain(function () { return PlatformKit.standalone; }))
+            row('standalone', plain(function () { return PlatformKit.standalone; })),
+            row('gpu', json(function () { return PlatformKit.gpu; }))
         ];
 
         function renderEnvironment() {
@@ -912,6 +947,15 @@ reset(): void;</code></pre>
         });
 
         renderReady();
+
+        var gpuStarted = new Date().getTime();
+
+        document.getElementById('gpu-sync').textContent = JSON.stringify(PlatformKit.gpu, null, 2) + '\n' + (new Date().getTime() - gpuStarted) + ' ms';
+
+        PlatformKit.gpuReady.then(function () {
+            renderEnvironment();
+            document.getElementById('gpu-ready').textContent = JSON.stringify(PlatformKit.gpu, null, 2) + '\n' + (new Date().getTime() - gpuStarted) + ' ms';
+        });
 
         var uaIn = document.getElementById('ua-in');
 

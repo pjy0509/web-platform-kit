@@ -24,7 +24,7 @@ npm install web-platform-kit
 | `PlatformKit.whenReady(cb)` | `void` | `ready`의 콜백 형태. `Promise`가 없는 엔진용 |
 | `PlatformKit.userAgent` | `string` (get/set) | 현재 UA 문자열을 읽거나, 임의 UA를 넣어 파싱 |
 | `PlatformKit.reset()` | `void` | `userAgent` 오버라이드를 버리고 실제 환경으로 복구 |
-| `PlatformKit.os` | `{ name, version }` | `name`: `unknown \| windows \| macos \| android \| ios` |
+| `PlatformKit.os` | `{ name, version }` | `name`: `unknown \| windows \| macos \| android \| ios \| linux` |
 | `PlatformKit.browser` | `{ name, version }` | `name`: `unknown \| chrome \| safari \| edge \| firefox \| opera \| ie \| samsung` |
 | `PlatformKit.engine` | `{ name, version }` | `name`: `blink \| webKit \| gecko \| presto \| trident \| …` |
 | `PlatformKit.device` | `string` | `unknown \| mobile \| tablet \| desktop` |
@@ -32,6 +32,8 @@ npm install web-platform-kit
 | `PlatformKit.inAppBrowser` | `string \| null` | 어떤 인앱 브라우저가 페이지를 띄웠는지, 아니면 `null` |
 | `PlatformKit.node` | `boolean` | Node.js에서 실행 중인지 |
 | `PlatformKit.standalone` | `boolean` | 설치된 PWA로 실행됐는지 |
+| `PlatformKit.gpu` | `GPU` | 그래픽 어댑터 스냅샷 — 처음 읽을 때 조회 |
+| `PlatformKit.gpuReady` | `Promise<void>` | WebGPU 어댑터 조회가 끝나면 resolve |
 | `PlatformKit.compareVersion(a, b)` | `-1 \| 0 \| 1` | 점으로 구분된 버전의 숫자 비교 |
 
 > **`ready`에 대하여:** Chromium에서 가장 정확한 OS/브라우저 **버전**은 User-Agent Client
@@ -108,7 +110,7 @@ console.log(PlatformKit.browser.name, PlatformKit.browser.version)
 
 `{ name, version }` 형태는 `NameVersionPair<T>`로, 싱글톤의 형태는 `PlatformKitInstance`로
 export됩니다. `os` / `browser` / `engine` / `device`의 이름 유니온도 함께 나갑니다
-(`OS`, `Browsers`, `Engines`, `Devices`).
+(`OS`, `Browsers`, `Engines`, `Devices`). `GPU` 스냅샷 형태도 export됩니다.
 
 ```ts
 import PlatformKit, {
@@ -169,6 +171,41 @@ iOS에서 이런 호스트들은 UA에 `Safari` 토큰을 아예 넣지 않습�
 
 ---
 
+## GPU
+
+`gpu`는 브라우저가 알려 주는 만큼 그래픽 어댑터를 설명합니다. import 시점에는 아무것도
+실행하지 않고, **처음 읽을 때** 일회용 WebGL 컨텍스트를 만들어 렌더러를 동기로 읽은 뒤
+해제하고, 이어서 백그라운드로 WebGPU 어댑터를 조회합니다.
+
+```js
+PlatformKit.gpu
+// { vendor: 'apple', architecture: '', device: '', description: '',
+//   renderer: 'ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Pro, Unspecified Version)',
+//   software: false }
+
+await PlatformKit.gpuReady
+PlatformKit.gpu.architecture // 'metal-3'
+```
+
+| 필드 | 출처 | 설명 |
+| --- | --- | --- |
+| `vendor` | WebGPU, 없으면 WebGL | 소문자 벤더: `apple`, `nvidia`, `amd`, `intel`, `qualcomm`, `arm`, `imagination`, `microsoft`, `google`, `mesa`, 또는 `''` |
+| `architecture` | WebGPU | 아키텍처 계열 (예: `metal-3`, `ampere`) |
+| `device` | WebGPU | 벤더별 장치 식별자 (노출될 때만) |
+| `description` | WebGPU | 사람이 읽는 어댑터 설명 (노출될 때만) |
+| `renderer` | WebGL | 마스킹 해제된 렌더러 문자열 — 보통 가장 구체적인 모델명 |
+| `software` | 둘 다 | 소프트웨어 래스터라이저 여부 (SwiftShader, llvmpipe, Basic Render Driver, WebGPU fallback 어댑터) |
+
+- 읽을 때마다 **동결된 스냅샷**을 돌려줍니다. 병합된 결과는 `gpuReady` 이후에 다시 읽으세요.
+- `gpuReady`는 reject하지 않으며, 일부 드라이버가 어댑터 생성에서 멈추기 때문에 **2초** 뒤에는
+  포기합니다. 늦게 온 응답도 `gpu`에는 반영됩니다.
+- 브라우저는 일부러 정보를 뭉뚱그립니다: Safari는 `Apple GPU`, Firefox는 묶음 처리된 모델명을
+  주고, Chromium의 WebGPU는 `device` / `description`을 비워 둡니다. 모르는 필드는 `''`입니다.
+- 기본 어댑터를 요청하므로, 듀얼 GPU 노트북에서는 보통 내장 GPU가 잡힙니다.
+- 실제 하드웨어를 설명하므로 `userAgent`를 바꿔도 달라지지 않습니다.
+
+---
+
 ## 참고
 
 - **감지는 최선의 추정입니다.** User agent는 위조할 수 있고 벤더마다 제각각입니다. 강한 힌트로
@@ -177,6 +214,9 @@ iOS에서 이런 호스트들은 UA에 `Safari` 토큰을 아예 넣지 않습�
   즉시 resolve되며, `os.version`의 정밀도는 UA 문자열이 노출하는 수준까지입니다.
 - **iPadOS는 데스크톱으로 보고됩니다.** iPadOS Safari는 macOS UA를 보냅니다. 이 라이브러리는
   `navigator.standalone`이 있고 `maxTouchPoints > 2`이면 `ios`로 재분류하지만, 예외는 남습니다.
+- **리눅스 기반 플랫폼은 `linux`로 보고됩니다.** ChromeOS, Tizen, webOS, KaiOS 등은 `linux`가
+  되고 `version`은 비어 있습니다 — 각자의 버전 번호는 리눅스 버전이 아니기 때문입니다. 리눅스 TV는
+  `device: 'unknown'`, `Mobile` 토큰이 있는 폰은 `mobile`, 나머지는 `desktop`입니다.
 - **`device`는 Client Hints의 `formFactors`를 우선합니다.** 없으면 iOS는 `iPad` 표식으로,
   안드로이드는 태블릿에 없는 `Mobile` 토큰의 유무로 가릅니다. `mobile: false`만으로는 태블릿과
   데스크톱을 구분할 수 없어 데스크톱으로 단정하지 않습니다.

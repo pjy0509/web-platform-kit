@@ -7,6 +7,52 @@ interface NavigatorLike {
     userAgentData?: UserAgentData;
     standalone?: boolean;
     maxTouchPoints?: number;
+    gpu?: WebGPULike;
+}
+
+interface WebGPUAdapterInfoLike {
+    vendor?: string;
+    architecture?: string;
+    device?: string;
+    description?: string;
+    isFallbackAdapter?: boolean;
+}
+
+interface WebGPUAdapterLike {
+    info?: WebGPUAdapterInfoLike;
+    isFallbackAdapter?: boolean;
+
+    requestAdapterInfo?(): Promise<WebGPUAdapterInfoLike>;
+}
+
+interface WebGPULike {
+    requestAdapter?(): Promise<WebGPUAdapterLike | null>;
+}
+
+interface WebGLDebugRendererInfoLike {
+    UNMASKED_VENDOR_WEBGL: number;
+    UNMASKED_RENDERER_WEBGL: number;
+}
+
+interface WebGLLoseContextLike {
+    loseContext(): void;
+}
+
+interface WebGLContextLike {
+    VENDOR: number;
+    RENDERER: number;
+
+    getExtension(name: string): unknown;
+
+    getParameter(name: number): unknown;
+}
+
+interface CanvasLike {
+    getContext(contextId: string, options?: unknown): unknown;
+}
+
+interface DocumentLike {
+    createElement?(tagName: string): unknown;
 }
 
 interface NodeProcessVersionsLike {
@@ -24,8 +70,12 @@ interface MediaQueryListLike {
 interface GlobalLike {
     navigator?: NavigatorLike;
     process?: NodeProcessLike;
+    document?: DocumentLike;
+    OffscreenCanvas?: new (width: number, height: number) => CanvasLike;
 
     matchMedia?(query: string): MediaQueryListLike;
+
+    setTimeout?(handler: () => void, timeout: number): unknown;
 }
 
 /**
@@ -108,7 +158,9 @@ export interface PlatformKitInstance {
      * The detected operating system as a `{ name, version }` pair.
      *
      * @remarks
-     * `name` is one of `'windows'`, `'macos'`, `'android'`, `'ios'`, or `'unknown'`.
+     * `name` is one of `'windows'`, `'macos'`, `'android'`, `'ios'`, `'linux'`, or `'unknown'`.
+     * Linux-based platforms (ChromeOS, Tizen, webOS, KaiOS…) report `'linux'` with an empty
+     * version, since their own version numbers are not Linux versions.
      * iPadOS reporting a desktop UA is re-classified to `'ios'` when standalone with
      * `maxTouchPoints > 2`.
      */
@@ -180,6 +232,31 @@ export interface PlatformKitInstance {
     get standalone(): boolean;
 
     /**
+     * The graphics adapter, as far as the browser is willing to describe it.
+     *
+     * @remarks
+     * Nothing GPU-related runs at import. The first read of `gpu` (or `gpuReady`) creates a
+     * throw-away WebGL context, reads its renderer synchronously and releases it, then asks
+     * WebGPU for its adapter in the background; read again after
+     * {@link PlatformKitInstance.gpuReady} settles for the merged result. Each read returns a
+     * frozen snapshot.
+     *
+     * Browsers deliberately coarsen this: Safari reports `'Apple GPU'`, Firefox a bucketed
+     * model, and Chromium's WebGPU leaves `device` / `description` empty. Unknown fields are
+     * `''`. The default adapter is requested, which on dual-GPU laptops is usually the
+     * integrated one. This describes the real hardware, so a
+     * {@link PlatformKitInstance.userAgent} override does not affect it.
+     */
+    get gpu(): GPU;
+
+    /**
+     * Resolves once the WebGPU adapter lookup behind {@link PlatformKitInstance.gpu} has
+     * settled, failed, or timed out (after 2 seconds). Starts the lookup if `gpu` has not been
+     * read yet. Never rejects.
+     */
+    get gpuReady(): Promise<void>;
+
+    /**
      * Compares two dotted version strings numerically.
      *
      * @param lhs - The left-hand version (e.g. `'17.4'`).
@@ -196,7 +273,7 @@ export interface PlatformKitInstance {
 }
 
 type UserAgentDataBrand = | ModernUserAgentDataBrand | string | null | undefined;
-export type OS = 'unknown' | 'windows' | 'macos' | 'android' | 'ios';
+export type OS = 'unknown' | 'windows' | 'macos' | 'android' | 'ios' | 'linux';
 export type Browsers = 'unknown' | 'chrome' | 'safari' | 'edge' | 'firefox' | 'opera' | 'ie' | 'samsung';
 export type Engines = 'unknown' | 'edgeHtml' | 'arkWeb' | 'blink' | 'presto' | 'webKit' | 'trident' | 'netFront' | 'khtml' | 'tasman' | 'gecko';
 export type Devices = 'unknown' | 'mobile' | 'tablet' | 'desktop';
@@ -226,6 +303,39 @@ interface ParsedCache {
     os: NameVersionPair<OS>;
     browser: NameVersionPair<Browsers>;
     engine: NameVersionPair<Engines>;
+}
+
+/**
+ * A snapshot of the graphics adapter. Unknown string fields are `''`.
+ */
+export interface GPU {
+    /**
+     * Lower-case vendor: `'apple'`, `'nvidia'`, `'amd'`, `'intel'`, `'qualcomm'`, `'arm'`,
+     * `'imagination'`, `'microsoft'`, `'google'`, `'mesa'`, another vendor string the browser
+     * supplied, or `''`.
+     */
+    readonly vendor: string;
+    /**
+     * WebGPU architecture family, e.g. `'metal-3'`, `'ampere'`, `'gen-12lp'`.
+     */
+    readonly architecture: string;
+    /**
+     * WebGPU vendor-specific device identifier, when exposed.
+     */
+    readonly device: string;
+    /**
+     * WebGPU human-readable adapter description, when exposed.
+     */
+    readonly description: string;
+    /**
+     * The unmasked WebGL renderer string, e.g. `'ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 Direct3D11 vs_5_0 ps_5_0, D3D11)'`.
+     */
+    readonly renderer: string;
+    /**
+     * Whether rendering falls back to a software rasteriser (SwiftShader, llvmpipe, Microsoft
+     * Basic Render Driver, or a WebGPU fallback adapter).
+     */
+    readonly software: boolean;
 }
 
 export interface NameVersionPair<T> {
@@ -275,6 +385,9 @@ const OS_RESOLVER_MAP: [RegExp, OS, VersionResolver?][] = [
     [/droid ([\w.]+)\b.+(android[- ]x86)/i, 'android'],
     // Android
     [/android\w*[-\/.; ]?([\d.]*)/i, 'android'],
+
+    // Linux and the Linux-based platforms (ChromeOS, Tizen, webOS, KaiOS, Sailfish…). Checked after Android, whose UA also carries `Linux`. Their own version numbers are not Linux versions, so none is reported.
+    [/\b(?:linux|cros|tizen|web0?s|kaios)\b/i, 'linux', ''],
 ];
 
 const BROWSER_RESOLVER_MAP: [RegExp, Browsers, VersionResolver?][] = [
@@ -594,6 +707,16 @@ function parseDevice(): Devices {
     if (osName === 'android') return /\bmobile\b/i.test(currentUserAgent) ? 'mobile' : 'tablet';
     if (osName === 'windows' || osName === 'macos') return 'desktop';
 
+    if (osName === 'linux') {
+        // Linux-based TVs (Tizen, webOS) have no form factor in this union.
+        if (/smart-?tv|\btv\b|web0?s|tizen.+tv|hbbtv/i.test(currentUserAgent)) return 'unknown';
+        // Tizen / KaiOS / Sailfish phones carry the `Mobile` token.
+        if (/\bmobile\b/i.test(currentUserAgent)) return 'mobile';
+        if (/\btablet\b/i.test(currentUserAgent)) return 'tablet';
+
+        return 'desktop';
+    }
+
     return 'unknown';
 }
 
@@ -690,7 +813,10 @@ function parseFromHighEntropyValues(): Promise<void> {
                 }
 
                 if (typeof platformVersion === 'string') {
-                    if (getParsedCache().os.name === 'windows') {
+                    if (/linux|chrom(?:e|ium) ?os/i.test(String(result.platform))) {
+                        // ChromeOS reports its own build number here, which is not a Linux version.
+                        parsedFromHighEntropyValuesOSVersion = '';
+                    } else if (getParsedCache().os.name === 'windows') {
                         if (parseInt(platformVersion.split('.')[0], 10) >= 13) parsedFromHighEntropyValuesOSVersion = '11';
                         else parsedFromHighEntropyValuesOSVersion = '10';
                     } else {
@@ -703,6 +829,7 @@ function parseFromHighEntropyValues(): Promise<void> {
                     else if (/ios|iphone|ipad/i.test(platform)) parsedFromHighEntropyValuesOSName = 'ios';
                     else if (/windows|win32/i.test(platform)) parsedFromHighEntropyValuesOSName = 'windows';
                     else if (/macos|macintel/i.test(platform)) parsedFromHighEntropyValuesOSName = 'macos';
+                    else if (/linux|chrom(?:e|ium) ?os/i.test(platform)) parsedFromHighEntropyValuesOSName = 'linux';
                 }
 
                 const formFactors: string[] | null | undefined = result.formFactors;
@@ -726,6 +853,193 @@ function parseFromHighEntropyValues(): Promise<void> {
         .catch(function (): void {
             parsedCache = null;
         });
+}
+
+const GPU_LOOKUP_TIMEOUT: number = 2000;
+const SOFTWARE_RENDERER_PATTERN: RegExp = /swiftshader|llvmpipe|softpipe|software|basic render driver/i;
+const BROWSER_GPU_VENDOR_PATTERN: RegExp = /^(?:webkit|mozilla|google inc\.?)$/i;
+const GPU_VENDOR_RESOLVER_MAP: [RegExp, string][] = [
+    [/\bapple\b/i, 'apple'],
+    [/nvidia|geforce|quadro|\brtx\b/i, 'nvidia'],
+    [/\bamd\b|\bati\b|radeon/i, 'amd'],
+    [/intel/i, 'intel'],
+    [/qualcomm|adreno/i, 'qualcomm'],
+    [/\barm\b|mali/i, 'arm'],
+    [/imagination|powervr/i, 'imagination'],
+    [/microsoft|basic render driver/i, 'microsoft'],
+    [/swiftshader/i, 'google'],
+    [/mesa|llvmpipe|softpipe/i, 'mesa'],
+];
+
+let gpu: GPU | null = null;
+let gpuReady: Promise<void> | null = null;
+
+function toGPUString(value: unknown): string {
+    return typeof value === 'string' ? value : '';
+}
+
+/**
+ * Maps a vendor or renderer string to a known vendor, or `null` when none is recognised.
+ */
+function matchGPUVendor(value: string): string | null {
+    for (let i: number = 0; i < GPU_VENDOR_RESOLVER_MAP.length; i++) {
+        if (GPU_VENDOR_RESOLVER_MAP[i][0].test(value)) return GPU_VENDOR_RESOLVER_MAP[i][1];
+    }
+
+    return null;
+}
+
+function setGPU(next: GPU): void {
+    if (typeof Object.freeze === 'function') Object.freeze(next);
+
+    gpu = next;
+}
+
+function createGPUCanvas(): CanvasLike | null {
+    try {
+        const document: DocumentLike | undefined = GLOBAL.document;
+
+        if (typeof document !== 'undefined' && document !== null && typeof document.createElement === 'function') return document.createElement('canvas') as CanvasLike;
+        // Workers have no document, but may have OffscreenCanvas.
+        if (typeof GLOBAL.OffscreenCanvas === 'function') return new GLOBAL.OffscreenCanvas(1, 1);
+    } catch (_: unknown) {
+    }
+
+    return null;
+}
+
+function readWebGL(): { vendor: string; renderer: string } {
+    const canvas: CanvasLike | null = createGPUCanvas();
+
+    if (canvas === null || typeof canvas.getContext !== 'function') return {vendor: '', renderer: ''};
+
+    let gl: WebGLContextLike | null = null;
+
+    try {
+        gl = (canvas.getContext('webgl') || canvas.getContext('experimental-webgl')) as WebGLContextLike | null;
+
+        if (gl === null || typeof gl.getParameter !== 'function') return {vendor: '', renderer: ''};
+
+        // Chromium is retiring the extension and already returns the unmasked strings from VENDOR / RENDERER, so those are the fallback.
+        const info: WebGLDebugRendererInfoLike | null = gl.getExtension('WEBGL_debug_renderer_info') as WebGLDebugRendererInfoLike | null;
+        let vendor: string = '';
+        let renderer: string = '';
+
+        if (info !== null && typeof info === 'object') {
+            vendor = toGPUString(gl.getParameter(info.UNMASKED_VENDOR_WEBGL));
+            renderer = toGPUString(gl.getParameter(info.UNMASKED_RENDERER_WEBGL));
+        }
+
+        if (vendor.length === 0) vendor = toGPUString(gl.getParameter(gl.VENDOR));
+        if (renderer.length === 0) renderer = toGPUString(gl.getParameter(gl.RENDERER));
+
+        return {vendor: vendor, renderer: renderer};
+    } catch (_: unknown) {
+        return {vendor: '', renderer: ''};
+    } finally {
+        // Browsers cap live WebGL contexts (~16); give this one back instead of waiting for GC.
+        try {
+            if (gl !== null) {
+                const lose: WebGLLoseContextLike | null = gl.getExtension('WEBGL_lose_context') as WebGLLoseContextLike | null;
+
+                if (lose !== null && typeof lose === 'object') lose.loseContext();
+            }
+        } catch (_: unknown) {
+        }
+    }
+}
+
+function resolveWebGLVendor(vendor: string, renderer: string): string {
+    // The renderer usually names the silicon (`ANGLE (NVIDIA, …)`, `Adreno (TM) 650`) while the vendor is often the browser's (`Google Inc. (NVIDIA)`, `WebKit`), so the renderer is asked first.
+    const fromRenderer: string | null = matchGPUVendor(renderer);
+
+    if (fromRenderer !== null) return fromRenderer;
+
+    const fromVendor: string | null = matchGPUVendor(vendor);
+
+    if (fromVendor !== null) return fromVendor;
+    if (vendor.length === 0 || BROWSER_GPU_VENDOR_PATTERN.test(vendor)) return '';
+
+    return vendor.toLowerCase();
+}
+
+function mergeWebGPUInfo(info: WebGPUAdapterInfoLike | undefined, fallbackAdapter: boolean): void {
+    if (typeof info === 'undefined' || info === null || gpu === null) return;
+
+    const current: GPU = gpu;
+    const vendor: string = toGPUString(info.vendor);
+    const description: string = toGPUString(info.description);
+    let resolvedVendor: string = current.vendor;
+
+    if (vendor.length > 0) resolvedVendor = matchGPUVendor(vendor) || vendor.toLowerCase();
+
+    setGPU({
+        vendor: resolvedVendor,
+        architecture: toGPUString(info.architecture) || current.architecture,
+        device: toGPUString(info.device) || current.device,
+        description: description || current.description,
+        renderer: current.renderer,
+        software: current.software || fallbackAdapter || info.isFallbackAdapter === true || SOFTWARE_RENDERER_PATTERN.test(description),
+    });
+}
+
+function lookupWebGPU(): Promise<void> {
+    const webGPU: WebGPULike | undefined = typeof NAVIGATOR !== 'undefined' && NAVIGATOR !== null ? NAVIGATOR.gpu : undefined;
+
+    if (typeof Promise !== 'function' || typeof webGPU === 'undefined' || webGPU === null || typeof webGPU.requestAdapter !== 'function') return resolvedThenable();
+
+    let lookup: Promise<void>;
+
+    try {
+        lookup = webGPU
+            .requestAdapter()
+            .then(function (adapter: WebGPUAdapterLike | null): Promise<void> | void {
+                if (adapter === null || typeof adapter !== 'object') return;
+
+                const fallbackAdapter: boolean = adapter.isFallbackAdapter === true;
+
+                if (typeof adapter.info !== 'undefined' && adapter.info !== null) return mergeWebGPUInfo(adapter.info, fallbackAdapter);
+                // Chromium 113–126 only had the (since removed) async form.
+                if (typeof adapter.requestAdapterInfo === 'function') {
+                    return adapter.requestAdapterInfo().then(function (info: WebGPUAdapterInfoLike): void {
+                        mergeWebGPUInfo(info, fallbackAdapter);
+                    });
+                }
+            })
+            .then(undefined, function (): void {
+            });
+    } catch (_: unknown) {
+        return resolvedThenable();
+    }
+
+    if (typeof GLOBAL.setTimeout !== 'function') return lookup;
+
+    const setTimeout: (handler: () => void, timeout: number) => unknown = GLOBAL.setTimeout;
+
+    // Some drivers stall adapter creation; never let that hold `gpuReady` hostage. A late answer still updates `gpu`.
+    return Promise.race([
+        lookup,
+        new Promise<void>(function (resolve: () => void): void {
+            setTimeout(resolve, GPU_LOOKUP_TIMEOUT);
+        }),
+    ]);
+}
+
+function startGPU(): Promise<void> {
+    if (gpuReady !== null) return gpuReady;
+
+    const webGL: { vendor: string; renderer: string } = readWebGL();
+
+    setGPU({
+        vendor: resolveWebGLVendor(webGL.vendor, webGL.renderer),
+        architecture: '',
+        device: '',
+        description: '',
+        renderer: webGL.renderer,
+        software: SOFTWARE_RENDERER_PATTERN.test(webGL.renderer),
+    });
+
+    return gpuReady = lookupWebGPU();
 }
 
 ready = parseFromHighEntropyValues();
@@ -809,6 +1123,16 @@ const PlatformKit: PlatformKitInstance = {
         } catch (_: unknown) {
             return false;
         }
+    },
+
+    get gpu(): GPU {
+        startGPU();
+
+        return gpu as GPU;
+    },
+
+    get gpuReady(): Promise<void> {
+        return startGPU();
     },
 
     compareVersion(lhs: string, rhs: string): -1 | 0 | 1 {
