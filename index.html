@@ -821,9 +821,9 @@ reset(): void;</code></pre>
             return null;
         });
 
-    load('https://unpkg.com/web-platform-kit@0.0.6/dist/platform-kit.umd.min.js')
+    load('https://unpkg.com/web-platform-kit@0.0.7/dist/platform-kit.umd.min.js')
         .catch(function () {
-            return load('https://cdn.jsdelivr.net/npm/web-platform-kit@0.0.6/dist/platform-kit.umd.min.js');
+            return load('https://cdn.jsdelivr.net/npm/web-platform-kit@0.0.7/dist/platform-kit.umd.min.js');
         })
         .then(boot)
         .catch(function (error) {
