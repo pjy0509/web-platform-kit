@@ -81,7 +81,7 @@ interface GlobalLike {
 /**
  * User-agent & platform detector for the current environment.
  *
- * Resolves OS, browser, engine, and device from the UA string, then refines the
+ * Parses OS, browser, engine, and device from the UA string, then refines the
  * result with User-Agent Client Hints (high-entropy) where available. Also exposes
  * WebView / PWA / Node detection and a version-comparison helper.
  *
@@ -161,8 +161,10 @@ export interface PlatformKitInstance {
      * `name` is one of `'windows'`, `'macos'`, `'android'`, `'ios'`, `'linux'`, or `'unknown'`.
      * Linux-based platforms (ChromeOS, Tizen, webOS, KaiOS…) report `'linux'` with an empty
      * version, since their own version numbers are not Linux versions.
-     * iPadOS reporting a desktop UA is re-classified to `'ios'` when standalone with
-     * `maxTouchPoints > 2`.
+     * On the real UA, iPadOS sending a macOS UA is re-classified to `'ios'` when
+     * `navigator.standalone` exists and `maxTouchPoints > 2`; its version is Safari's
+     * `Version/` value, or `''` where the UA states none.
+     * On Chromium, Client Hints give Windows as `'7'`, `'8'`, `'8.1'`, `'10'` or `'11'`.
      */
     get os(): NameVersionPair<OS>;
 
@@ -446,13 +448,16 @@ const BROWSER_RESOLVER_MAP: [RegExp, Browsers, VersionResolver?][] = [
     // Chrome
     [/chrome\/v?([\w.]+)/i, 'chrome'],
 
+    // Samsung TV browsers (`TV Safari/`, `SmartTV Safari/`) are not Safari, whatever their `Version/` says
+    [/tv safari\//i, 'unknown', ''],
+
     // Safari Mobile
     [/version\/([\w.,]+) .*mobile(?:\/\w+ | ?)safari/i, 'safari'],
     // Safari
     [/iphone .*mobile(?:\/\w+ | ?)safari/i, 'safari'],
     [/version\/([\w.,]+) .*safari/i, 'safari'],
-    // Safari (< 3.0)
-    [/webkit.+?(?:mobile ?safari|safari)(\/[\w.]+)/i, 'safari', '1'],
+    // Safari (< 3.0): builds below 523, Safari 3's WebKit
+    [/webkit.+?(?:mobile ?safari|safari)\/([1-4]?\d{1,2}|5[01]\d|52[0-2])\b/i, 'safari', resolveOldSafariVersion],
 
     // iOS in-app WKWebView
     [/(?:iphone|ipad|ipod).+applewebkit(?!.*safari)/i, 'safari'],
@@ -542,6 +547,35 @@ function resolveWindowsVersion(string: string | undefined): string {
     return string;
 }
 
+// Safari 1 and 2 state no `Version/`. WebKit builds per MDN browser-compat-data: Safari 1 is 85, Safari 2 is 412.
+function resolveOldSafariVersion(string: string | undefined): string {
+    if (typeof string === 'undefined') return '';
+
+    const build: number = parseInt(string, 10);
+
+    if (build >= 412) return '2';
+    if (build >= 85) return '1';
+    return '';
+}
+
+// Windows `platformVersion` per Microsoft Learn, "Detect Windows 11 and CPU architecture using User-Agent Client Hints": major 0 is Windows 7–8.1, 1–10 is Windows 10, 13 and above Windows 11.
+// The minor of a major 0 follows the WICG UA-CH draft's legacy Windows version: 0.1 is 7, 0.2 is 8, 0.3 is 8.1. Anything else is `''`.
+function resolveWindowsPlatformVersion(platformVersion: string): string {
+    const parts: string[] = platformVersion.split('.');
+    const major: number = parseInt(parts[0], 10);
+
+    if (major === 0) {
+        if (parts[1] === '1') return '7';
+        if (parts[1] === '2') return '8';
+        if (parts[1] === '3') return '8.1';
+        return '';
+    }
+
+    if (major >= 13) return '11';
+    if (major >= 1 && major <= 10) return '10';
+    return '';
+}
+
 function resolveUnderscoreVersion(string: string | undefined): string {
     if (typeof string === 'undefined') return '';
     return string.replace(/_/g, '.');
@@ -576,6 +610,12 @@ function compareVersion(lhs: string, rhs: string): -1 | 0 | 1 {
     return 0;
 }
 
+function parseSafariVersion(): string {
+    const execs: RegExpExecArray | null = /\) Version\/([\d.]+)/.exec(currentUserAgent);
+
+    return execs !== null ? execs[1] : '';
+}
+
 function parseOS(): NameVersionPair<OS> {
     let name: OS = 'unknown';
     let version: string = '';
@@ -591,21 +631,22 @@ function parseOS(): NameVersionPair<OS> {
         }
     }
 
-    // iOS 26 freezes the UA at `OS 18_6` for compatibility and moves the real version into the `Version/` token; unfreeze it here. A future freeze will need the same treatment.
-    if (name === 'ios' && compareVersion(version, '18.6') === 0) {
-        const execs: RegExpExecArray | null = /\) Version\/([\d.]+)/.exec(currentUserAgent);
+    // Safari on iOS/iPadOS 26 and later freezes the UA's OS version in 18.x (18_6, 18_6_2, then 18_7: WebKit bugs 298260, 298473); its `Version/` carries the real one.
+    if (name === 'ios' && parseInt(version.split('.')[0], 10) === 18) {
+        const safariVersion: string = parseSafariVersion();
 
-        if (execs !== null) {
-            const major: number = parseInt(execs[1].split('.')[0], 10);
-
-            if (major >= 26) version = execs[1];
-        }
+        if (parseInt(safariVersion.split('.')[0], 10) >= 26) version = safariVersion;
     }
 
     if (currentUserAgent === USER_AGENT) {
         if (typeof parsedFromHighEntropyValuesOSName !== 'undefined') name = parsedFromHighEntropyValuesOSName;
         if (typeof parsedFromHighEntropyValuesOSVersion !== 'undefined') version = parsedFromHighEntropyValuesOSVersion;
-        if (name === 'macos' && typeof NAVIGATOR !== 'undefined' && NAVIGATOR !== null && typeof NAVIGATOR.standalone !== 'undefined' && typeof NAVIGATOR.maxTouchPoints === 'number' && NAVIGATOR.maxTouchPoints > 2) name = 'ios';
+
+        // iPadOS sends macOS's UA with a frozen `10_15_7`; its version is Safari's `Version/` (Safari ships with the OS), or `''` where the UA has none.
+        if (name === 'macos' && typeof NAVIGATOR !== 'undefined' && NAVIGATOR !== null && typeof NAVIGATOR.standalone !== 'undefined' && typeof NAVIGATOR.maxTouchPoints === 'number' && NAVIGATOR.maxTouchPoints > 2) {
+            name = 'ios';
+            version = parseSafariVersion();
+        }
     }
 
     return {
@@ -792,11 +833,12 @@ function parseFromHighEntropyValues(): Promise<void> {
 
                     if (/not.a.brand/i.test(brandName)) continue;
 
-                    if (prevBrandName === null || (/Chrom/.test(prevBrandName) && brandName !== 'Chromium') || (prevBrandName === 'Edge' && /WebView2/.test(brandName))) {
+                    // `browserName` starts as the parsed lower-case name (`'chrome'`), so the Chromium tests ignore case.
+                    if (prevBrandName === null || (/chrom/i.test(prevBrandName) && brandName !== 'Chromium') || (prevBrandName === 'Edge' && /WebView2/.test(brandName))) {
                         brandName = HIGH_ENTROPY_BRAND_NAME_MAP[brandName] || brandName;
                         prevBrandName = browserName;
 
-                        if (prevBrandName === null || /Chrom/.test(prevBrandName) || !/Chrom/.test(brandName)) {
+                        if (prevBrandName === null || /chrom/i.test(prevBrandName) || !/chrom/i.test(brandName)) {
                             browserName = brandName;
 
                             if (browserName === 'Chrome' || browserName === 'Chrome WebView' || browserName === 'Chrome Headless') parsedFromHighEntropyValuesBrowserName = 'chrome';
@@ -817,8 +859,11 @@ function parseFromHighEntropyValues(): Promise<void> {
                         // ChromeOS reports its own build number here, which is not a Linux version.
                         parsedFromHighEntropyValuesOSVersion = '';
                     } else if (getParsedCache().os.name === 'windows') {
-                        if (parseInt(platformVersion.split('.')[0], 10) >= 13) parsedFromHighEntropyValuesOSVersion = '11';
-                        else parsedFromHighEntropyValuesOSVersion = '10';
+                        // Only a UA stating `Windows NT 10.0` is ambiguous (10, 11, or 7–8.1 behind a reduced UA). Before its UniversalApiContract
+                        // source, Chromium sent the NT version here (6.1 on Windows 7), so a UA naming an older Windows keeps its own version.
+                        const windowsVersion: string = getParsedCache().os.version === '10' ? resolveWindowsPlatformVersion(platformVersion) : '';
+
+                        if (windowsVersion !== '') parsedFromHighEntropyValuesOSVersion = windowsVersion;
                     } else {
                         parsedFromHighEntropyValuesOSVersion = platformVersion;
                     }

@@ -6,9 +6,12 @@
 
 # web-platform-kit
 
-A tiny TypeScript user-agent & platform detector — resolves **OS, browser,
-engine, and device** from the UA string, then refines the result with
-**User-Agent Client Hints** (high-entropy) when available.
+A TypeScript user-agent and platform detection library that runs down to IE 9.
+
+- Parses the OS, browser, engine and device form factor from the UA string, refined with User-Agent Client Hints on Chromium.
+- Detects in-app browsers, WebViews, installed PWAs and Node.
+- Reads GPU details from WebGL and WebGPU.
+- Compares dotted version strings.
 
 ```bash
 npm install web-platform-kit
@@ -16,37 +19,34 @@ npm install web-platform-kit
 
 ## API at a glance
 
-`PlatformKit` is a singleton. All detection fields are getters.
+| Member | Type | Description |
+| --- | --- | --- |
+| `PlatformKit.version` | `string` | Installed package version |
+| `PlatformKit.ready` | `Promise<void>` | Resolves once Client Hints have refined the values |
+| `PlatformKit.whenReady(callback)` | `void` | Callback form of `ready` |
+| `PlatformKit.userAgent` | `string` (get/set) | UA string in use · setting a string parses it |
+| `PlatformKit.reset()` | `void` | Restores the real UA and requests Client Hints again |
+| `PlatformKit.os` | `NameVersionPair<OS>` | Operating system |
+| `PlatformKit.browser` | `NameVersionPair<Browsers>` | Browser |
+| `PlatformKit.engine` | `NameVersionPair<Engines>` | Rendering engine |
+| `PlatformKit.device` | `Devices` | Device form factor |
+| `PlatformKit.webview` | `boolean` | Whether the page runs in a WebView or an in-app browser |
+| `PlatformKit.inAppBrowser` | `InAppBrowsers \| null` | In-app browser showing the page · `null` if none |
+| `PlatformKit.node` | `boolean` | Whether the code runs under Node.js |
+| `PlatformKit.standalone` | `boolean` | Whether the page runs as an installed PWA |
+| `PlatformKit.gpu` | `GPU` | Graphics adapter (frozen snapshot) |
+| `PlatformKit.gpuReady` | `Promise<void>` | Resolves once the WebGPU lookup is done · never rejects |
+| `PlatformKit.compareVersion(a, b)` | `-1 \| 0 \| 1` | Numeric comparison of dotted versions |
 
-| Member                             | Type | Description |
-|------------------------------------| --- | --- |
-| `PlatformKit.version`              | `string` | The installed package version |
-| `PlatformKit.ready`                | `Promise<void>` | Resolves once async UA Client Hints have merged in |
-| `PlatformKit.whenReady(cb)`        | `void` | Callback form of `ready`, for engines without `Promise` |
-| `PlatformKit.userAgent`            | `string` (get/set) | Read the active UA string, or set one to parse a custom UA |
-| `PlatformKit.reset()`              | `void` | Drops a `userAgent` override and restores the real environment |
-| `PlatformKit.os`                   | `{ name, version }` | `name`: `unknown \| windows \| macos \| android \| ios \| linux` |
-| `PlatformKit.browser`              | `{ name, version }` | `name`: `unknown \| chrome \| safari \| edge \| firefox \| opera \| ie \| samsung` |
-| `PlatformKit.engine`               | `{ name, version }` | `name`: `blink \| webKit \| gecko \| presto \| trident \| …` |
-| `PlatformKit.device`               | `string` | `unknown \| mobile \| tablet \| desktop` |
-| `PlatformKit.webview`              | `boolean` | Whether running inside an embedded web view |
-| `PlatformKit.inAppBrowser`         | `string \| null` | Which in-app browser is hosting the page, or `null` |
-| `PlatformKit.node`                 | `boolean` | Whether running under Node.js |
-| `PlatformKit.standalone`           | `boolean` | Whether launched as an installed PWA |
-| `PlatformKit.gpu`                  | `GPU` | Graphics adapter snapshot — looked up on first read |
-| `PlatformKit.gpuReady`             | `Promise<void>` | Resolves once the WebGPU adapter lookup has settled |
-| `PlatformKit.compareVersion(a, b)` | `-1 \| 0 \| 1` | Numeric dotted-version comparison |
-
-> **About `ready`:** on Chromium, the most accurate OS/browser **version** comes
-> from User-Agent Client Hints, which resolve asynchronously. Read fields after
-> `await PlatformKit.ready` for best accuracy; before it resolves you still get a
-> synchronous result parsed from the UA string.
-
-> **`ready` vs `whenReady`:** prefer `ready`. On engines without `Promise` (IE, old
-> WebKit) `ready` hands out a `then`-able stand-in that supports `.then()` /
-> `.catch()` / `.finally()` but cannot be `await`ed — use `whenReady(cb)` there.
-> Client Hints are Chromium-only, so on those engines there is nothing to wait for
-> and the callback runs synchronously.
+| Type | Values |
+| --- | --- |
+| `OS` | `'unknown' \| 'windows' \| 'macos' \| 'android' \| 'ios' \| 'linux'` |
+| `Browsers` | `'unknown' \| 'chrome' \| 'safari' \| 'edge' \| 'firefox' \| 'opera' \| 'ie' \| 'samsung'` |
+| `Engines` | `'unknown' \| 'blink' \| 'webKit' \| 'gecko' \| 'presto' \| 'trident' \| 'edgeHtml' \| 'arkWeb' \| 'netFront' \| 'khtml' \| 'tasman'` |
+| `Devices` | `'unknown' \| 'mobile' \| 'tablet' \| 'desktop'` |
+| `InAppBrowsers` | `'kakaotalk' \| 'line' \| 'instagram' \| 'facebook' \| 'naver' \| 'daum' \| 'band' \| 'wechat' \| 'twitter' \| 'tiktok'` |
+| `NameVersionPair<T>` | `{ name: T, version: string }` · an unknown `version` is `''` |
+| `GPU` | See [GPU](#gpu) |
 
 ---
 
@@ -55,29 +55,23 @@ npm install web-platform-kit
 ```js
 import PlatformKit from 'web-platform-kit'
 
-// Synchronous (UA-string based) — available immediately
 console.log(PlatformKit.os)      // { name: 'ios', version: '17.4' }
 console.log(PlatformKit.browser) // { name: 'safari', version: '17.4' }
 console.log(PlatformKit.device)  // 'mobile'
 
-// Refined with Client Hints (Chromium) — await first
 await PlatformKit.ready
-console.log(PlatformKit.os.version) // full platform version on Chromium
+console.log(PlatformKit.os.version) // version refined by Client Hints on Chromium
 
-// Callback form — works on engines without Promise
 PlatformKit.whenReady(function () {
-  console.log(PlatformKit.os.version)
+  console.log(PlatformKit.os.version) // callback form
 })
 
-// Version gate
-if (PlatformKit.compareVersion(PlatformKit.os.version, '15.0') >= 0) {
-  // iOS 15+
+if (PlatformKit.os.name === 'ios' && PlatformKit.compareVersion(PlatformKit.os.version, '15.0') >= 0) {
+  // iOS 15 and later
 }
 ```
 
 ## CommonJS
-
-The bundle is built with `exports: "named"`, so the singleton lives under `.default`:
 
 ```js
 const { default: PlatformKit } = require('web-platform-kit')
@@ -87,11 +81,7 @@ console.log(PlatformKit.browser.name, PlatformKit.browser.version)
 
 ## UMD (browser `<script>`)
 
-The global `PlatformKit` is a namespace object; the singleton is `PlatformKit.default`.
-`compareVersion` is a method on the singleton, not a separate namespace member.
-
 ```html
-
 <script src="https://unpkg.com/web-platform-kit/dist/platform-kit.umd.min.js"></script>
 <script>
     var p = window.PlatformKit.default
@@ -100,7 +90,7 @@ The global `PlatformKit` is a namespace object; the singleton is `PlatformKit.de
     document.body.setAttribute('data-browser', p.browser.name)
 
     if (p.webview) {
-        console.log('running inside a WebView')
+        console.log('running in a WebView')
     }
 
     p.whenReady(function () {
@@ -111,18 +101,15 @@ The global `PlatformKit` is a namespace object; the singleton is `PlatformKit.de
 
 ## TypeScript
 
-The `{ name, version }` shape is exported as `NameVersionPair<T>`; the singleton
-shape is `PlatformKitInstance`. The `os` / `browser` / `engine` / `device` name
-unions are exported too (`OS`, `Browsers`, `Engines`, `Devices`), as is the `GPU`
-snapshot shape.
-
 ```ts
 import PlatformKit, {
   type OS,
+  type InAppBrowsers,
   type NameVersionPair,
 } from 'web-platform-kit'
 
 const os: NameVersionPair<OS> = PlatformKit.os
+const host: InAppBrowsers | null = PlatformKit.inAppBrowser
 
 function isModernSafari(): boolean {
   return PlatformKit.browser.name === 'safari'
@@ -130,57 +117,58 @@ function isModernSafari(): boolean {
 }
 ```
 
-## Parsing a custom UA string
+The exported types are `OS`, `Browsers`, `Engines`, `Devices`, `InAppBrowsers`, `NameVersionPair<T>`, `GPU` and `PlatformKitInstance` (the singleton).
 
-Set `userAgent` to parse an arbitrary string — useful server-side or in tests.
-Setting a custom UA parses purely from that string (no Client Hints merge).
+## Client Hints
+
+`ready` resolves once Chromium's User-Agent Client Hints have refined the values. Until then, every value is parsed from the UA string alone. On other browsers `ready` has already resolved.
+
+Client Hints refine these values:
+
+- the full browser version
+- the engine version (the `Chromium` brand)
+- the Windows version: `'7'`, `'8'`, `'8.1'`, `'10'` or `'11'`
+- the macOS and Android versions, in the form `'15.1.0'`, `'14.0.0'`
+- the device form factor
+
+Without Client Hints, Windows 11 reads `'10'`. The UA string of both Windows 10 and 11 is `Windows NT 10.0`.
+
+On engines without `Promise` (IE 9–11 and others), `ready` is an object with only `then`, `catch` and `finally`, which runs its callback at once. `whenReady(callback)` is used the same way on every engine.
+
+## Parsing another UA string
+
+Setting `userAgent` parses that string alone. Client Hints and the iPadOS re-classification do not apply, and `ready` resolves at once.
 
 ```js
-import PlatformKit from 'web-platform-kit'
-
 PlatformKit.userAgent = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) ' +
   'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36'
 
 console.log(PlatformKit.os)      // { name: 'android', version: '14' }
 console.log(PlatformKit.browser) // { name: 'chrome', version: '124.0' }
+
+PlatformKit.reset() // back to the real UA
 ```
 
-```js
-PlatformKit.reset()  // back to the real environment
-```
-
-> **Note:** `userAgent` is shared singleton state — setting it changes detection
-> globally for every reader. Call `reset()` when other code relies on the real
-> environment. Client Hints are only merged for the real UA, so a custom one resolves
-> `ready` immediately.
+`userAgent` is shared state: the string applies to all code that uses `PlatformKit`. Call `reset()` when other code needs the real environment.
 
 ## In-app browsers
 
-Messenger and social apps render pages in their own embedded browser, where file upload,
-downloads and `window.open` routinely behave differently from the platform browser.
-`webview` tells you that you are inside one; `inAppBrowser` tells you which.
-
 ```js
-PlatformKit.webview       // true
-PlatformKit.inAppBrowser  // 'kakaotalk' | 'line' | 'instagram' | 'facebook' | 'naver'
-                          // | 'daum' | 'band' | 'wechat' | 'twitter' | 'tiktok' | null
+PlatformKit.webview      // true
+PlatformKit.inAppBrowser // 'kakaotalk'
 ```
 
-On iOS these hosts omit the `Safari` token entirely, so `browser` reports `safari` with an
-empty version — the engine is Safari's, but the app in front of the user is not. Read
-`inAppBrowser` when you need to branch on the host itself.
-
-`webview` is detected from explicit signals: the Android `wv` token, the legacy
-`Version/x Chrome/y` pairing, an `Electron/` token, an iOS UA carrying no `Safari` token,
-or any recognised in-app browser.
-
----
+- On iOS, in-app browsers send no `Safari` token. `browser` is `{ name: 'safari', version: '' }`, and `inAppBrowser` names the app.
+- `webview` is `true` for:
+  - the Android `wv` token
+  - the `Version/x Chrome/y` pair (Android WebView, the old Android browser)
+  - an `Electron/` token
+  - an iPhone, iPad or iPod UA without a `Safari` token
+  - any in-app browser
 
 ## GPU
 
-`gpu` describes the graphics adapter as far as the browser is willing to. Nothing runs at
-import — the **first read** creates a throw-away WebGL context, reads its renderer
-synchronously and releases it, then asks WebGPU for its adapter in the background.
+`gpu` holds the graphics adapter details. The first access to `gpu` or `gpuReady` reads WebGL at once. The WebGPU adapter is requested in the background. Nothing runs at import.
 
 ```js
 PlatformKit.gpu
@@ -194,46 +182,47 @@ PlatformKit.gpu.architecture // 'metal-3'
 
 | Field | Source | Description |
 | --- | --- | --- |
-| `vendor` | WebGPU, else WebGL | Lower-case vendor: `apple`, `nvidia`, `amd`, `intel`, `qualcomm`, `arm`, `imagination`, `microsoft`, `google`, `mesa`, or `''` |
-| `architecture` | WebGPU | Architecture family, e.g. `metal-3`, `ampere` |
-| `device` | WebGPU | Vendor-specific device id, when exposed |
-| `description` | WebGPU | Human-readable adapter description, when exposed |
-| `renderer` | WebGL | Unmasked renderer string — usually the most specific model name |
-| `software` | both | Software rasteriser (SwiftShader, llvmpipe, Basic Render Driver, WebGPU fallback adapter) |
+| `vendor` | WebGPU, else WebGL | `'apple'`, `'nvidia'`, `'amd'`, `'intel'`, `'qualcomm'`, `'arm'`, `'imagination'`, `'microsoft'`, `'google'`, `'mesa'`, another vendor string in lower case, or `''` |
+| `architecture` | WebGPU | Architecture family (`'metal-3'`, `'ampere'`, …) |
+| `device` | WebGPU | Vendor-specific device id |
+| `description` | WebGPU | Adapter description |
+| `renderer` | WebGL | Unmasked renderer string |
+| `software` | both | Whether a software rasteriser renders (SwiftShader, llvmpipe, Microsoft Basic Render Driver, WebGPU fallback adapter) |
 
-- Each read returns a **frozen snapshot**; read again after `gpuReady` for the merged result.
-- `gpuReady` never rejects and gives up after **2 seconds**, since some drivers stall
-  adapter creation; a late answer still updates `gpu`.
-- Browsers coarsen this on purpose: Safari reports `Apple GPU`, Firefox a bucketed model,
-  and Chromium's WebGPU leaves `device` / `description` empty. Unknown fields are `''`.
-- The default adapter is requested — on dual-GPU laptops that is usually the integrated one.
-- It describes the real hardware, so a `userAgent` override does not change it.
+- Each access returns a frozen snapshot. Access `gpu` again after `gpuReady` for the WebGPU fields.
+- `gpuReady` resolves within 2 seconds and never rejects. A WebGPU result that arrives later still updates `gpu`.
+- Browsers coarsen these values: Safari returns `Apple GPU`, Firefox a bucketed model, and Chromium's WebGPU leaves `device` and `description` empty. An unknown field is `''`.
+- The default adapter is requested. On a laptop with two GPUs it is usually the integrated one.
+- Setting `userAgent` does not change `gpu`.
 
 ---
 
 ## Notes
 
-- **Detection is best-effort.** User agents are spoofable and inconsistent across
-  vendors; treat the result as a strong hint, not ground truth. Prefer feature
-  detection for capability decisions where possible.
-- **Client Hints are Chromium-only and async.** Non-Chromium browsers resolve
-  `ready` immediately with UA-string parsing; `os.version` granularity is limited
-  to what the UA string exposes there.
-- **iPadOS reports as desktop.** iPadOS Safari sends a macOS UA; this library
-  re-classifies it as `ios` when `navigator.standalone` is present and
-  `maxTouchPoints > 2`, but edge cases remain.
-- **Linux-based platforms report `linux`.** ChromeOS, Tizen, webOS, KaiOS and the like
-  resolve to `linux` with an empty `version`, since their own version numbers are not Linux
-  versions. Linux TVs report `device: 'unknown'`; phones carrying the `Mobile` token report
-  `mobile`; everything else is `desktop`.
-- **`device` prefers Client Hints `formFactors`.** Without them, iOS is split by the
-  `iPad` marker and Android by the presence of the `Mobile` token, which tablets omit.
-  `mobile: false` on its own is not treated as desktop, since it cannot tell a tablet
-  from one.
-- **`.default` in CJS/UMD** is a consequence of keeping both a default and named
-  exports. To drop it, switch the entry to fully-named exports and rebuild.
+- UA strings can be spoofed. Use feature detection to check what a browser supports.
+- **iPadOS** Safari uses a macOS UA. On the real UA, macOS with `navigator.standalone` and `maxTouchPoints > 2` is detected as iPadOS (`os.name` is `ios`, `device` is `tablet`). `os.version` is Safari's `Version/` value, or `''` where the UA has none.
+- **Linux-based platforms** (ChromeOS, Tizen, webOS, KaiOS) are detected as `linux` with a `version` of `''`. Their `device`:
+  - TV: `unknown`
+  - `Mobile` token: `mobile`
+  - `Tablet` token: `tablet`
+  - otherwise: `desktop`
+- **`device`** takes the Client Hints form factor first. Without it:
+  - iOS: `tablet` for an iPad or Macintosh UA, `mobile` otherwise
+  - Android: `mobile` with a `Mobile` token, `tablet` without
+  - Windows, macOS: `desktop`
 
+  A Client Hints `mobile: false` alone sets no value.
 
 ## Browser support
 
 Runs down to **IE 9**.
+
+| Feature | Browsers | Elsewhere |
+| --- | --- | --- |
+| Client Hints | Chrome 90, Edge 90, Opera 76 | UA string only |
+| `Promise` (`ready`, `gpuReady`) | Chrome 32, Edge 12, Firefox 29, Safari 8 | Object with only `then`, `catch`, `finally` · runs its callback at once |
+| `display-mode` media query (`standalone` outside iOS) | Chrome 42, Edge 79, Firefox 47, Safari 13 | `false` |
+| WebGL (`gpu.vendor`, `gpu.renderer`) | Chrome 9, Firefox 4, Safari 5.1, IE 11 | `''` |
+| WebGPU (`gpu.architecture`, `gpu.device`, `gpu.description`) | Chrome 113, Edge 113, Safari 26, Firefox 141 (Windows) | `''` |
+
+Versions are from MDN browser-compat-data.

@@ -1,7 +1,7 @@
 {
   "name": "web-platform-kit",
-  "version": "0.0.6",
-  "description": "TypeScript user-agent & platform detection — OS, browser, engine, and device parsing with User-Agent Client Hints (high-entropy) merging, version comparison, WebView/PWA/Node detection.",
+  "version": "0.0.7",
+  "description": "TypeScript user-agent and platform detection down to IE 9: OS (Windows, macOS, iOS, Android, Linux), browser, engine and device parsing refined with User-Agent Client Hints, in-app browser, WebView, PWA and Node detection, GPU info from WebGL and WebGPU, and version comparison.",
   "author": "Park Jungyoung <qkrwnss0509@gmail.com> (https://github.com/pjy0509)",
   "type": "module",
   "sideEffects": false,
@@ -42,13 +42,18 @@
     "ua-parser",
     "browser-detection",
     "os-detection",
+    "linux",
     "device-detection",
     "engine-detection",
     "client-hints",
     "user-agent-client-hints",
     "platform",
     "webview",
+    "in-app-browser",
     "pwa",
+    "gpu",
+    "webgl",
+    "webgpu",
     "version-compare"
   ],
   "devDependencies": {
