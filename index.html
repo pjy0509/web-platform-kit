@@ -719,7 +719,7 @@ type OS = 'unknown' | 'windows' | 'macos' | 'android' | 'ios' | 'linux';
 type Browsers = 'unknown' | 'chrome' | 'safari' | 'edge' | 'firefox' | 'opera' | 'ie' | 'samsung';
 type Engines = 'unknown' | 'edgeHtml' | 'arkWeb' | 'blink' | 'presto' | 'webKit' | 'trident' | 'netFront' | 'khtml' | 'tasman' | 'gecko';
 type Devices = 'unknown' | 'mobile' | 'tablet' | 'desktop';
-type InAppBrowsers = 'kakaotalk' | 'line' | 'instagram' | 'facebook' | 'naver' | 'daum' | 'band' | 'wechat' | 'twitter' | 'tiktok';</code></pre>
+type InAppBrowsers = 'kakaotalk' | 'line' | 'instagram' | 'facebook' | 'naver' | 'daum' | 'band' | 'wechat' | 'twitter' | 'tiktok' | 'threads' | 'linkedin' | 'snapchat' | 'google';</code></pre>
             <div class="rows" id="env"></div>
         </div>
     </section>
@@ -955,9 +955,9 @@ reset(): void;</code></pre>
             for (var i = 0; i < blocks.length; i++) lines(blocks[i]);
         });
 
-    load('https://unpkg.com/web-platform-kit@0.0.7/dist/platform-kit.umd.min.js')
+    load('https://unpkg.com/web-platform-kit@0.0.8/dist/platform-kit.umd.min.js')
         .catch(function () {
-            return load('https://cdn.jsdelivr.net/npm/web-platform-kit@0.0.7/dist/platform-kit.umd.min.js');
+            return load('https://cdn.jsdelivr.net/npm/web-platform-kit@0.0.8/dist/platform-kit.umd.min.js');
         })
         .then(boot)
         .catch(function (error) {
