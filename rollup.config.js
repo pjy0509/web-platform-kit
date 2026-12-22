@@ -6,7 +6,8 @@ import path from 'path'
 
 const input = 'index.ts'
 const jsOutBase = 'dist/platform-kit.'
-const dtsOutFile = 'dist/index.d.ts'
+// The same types twice: TypeScript reads a `.d.ts` in this `type: module` package as ESM, so `require` needs its own `.d.cts`.
+const dtsOutFiles = ['dist/index.d.ts', 'dist/index.d.cts']
 const umdName = 'PlatformKit'
 
 const formats = [
@@ -50,10 +51,10 @@ const jsBundles = formats.map((fmt) => {
 const dtsBundle = {
 	input,
 	plugins: [dts({compilerOptions: {removeComments: false}})],
-	output: {
-		file: path.resolve(dtsOutFile),
+	output: dtsOutFiles.map((file) => ({
+		file: path.resolve(file),
 		format: 'es',
-	},
+	})),
 }
 
 export default [...jsBundles, dtsBundle]

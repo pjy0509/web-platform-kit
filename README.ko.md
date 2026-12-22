@@ -36,7 +36,7 @@ npm install web-platform-kit
 | `PlatformKit.standalone` | `boolean` | 설치된 PWA로 실행 중인지 여부 |
 | `PlatformKit.gpu` | `GPU` | 그래픽 어댑터(동결된 스냅샷) |
 | `PlatformKit.gpuReady` | `Promise<void>` | WebGPU 조회 후 이행 · 거부되지 않음 |
-| `PlatformKit.compareVersion(a, b)` | `-1 \| 0 \| 1` | 점으로 구분된 버전의 숫자 비교 |
+| `PlatformKit.compareVersion(a, b)` | `-1 \| 0 \| 1` | 점으로 구분된 버전의 숫자 비교 · `''`는 가장 낮은 버전 |
 
 | 타입 | 값 |
 | --- | --- |
@@ -44,7 +44,7 @@ npm install web-platform-kit
 | `Browsers` | `'unknown' \| 'chrome' \| 'safari' \| 'edge' \| 'firefox' \| 'opera' \| 'ie' \| 'samsung'` |
 | `Engines` | `'unknown' \| 'blink' \| 'webKit' \| 'gecko' \| 'presto' \| 'trident' \| 'edgeHtml' \| 'arkWeb' \| 'netFront' \| 'khtml' \| 'tasman'` |
 | `Devices` | `'unknown' \| 'mobile' \| 'tablet' \| 'desktop'` |
-| `InAppBrowsers` | `'kakaotalk' \| 'line' \| 'instagram' \| 'facebook' \| 'naver' \| 'daum' \| 'band' \| 'wechat' \| 'twitter' \| 'tiktok'` |
+| `InAppBrowsers` | `'kakaotalk' \| 'line' \| 'instagram' \| 'facebook' \| 'naver' \| 'daum' \| 'band' \| 'wechat' \| 'twitter' \| 'tiktok' \| 'threads' \| 'linkedin' \| 'snapchat' \| 'google'` |
 | `NameVersionPair<T>` | `{ name: T, version: string }` · 알 수 없는 `version`은 `''` |
 | `GPU` | [GPU](#gpu) 참조 |
 
@@ -121,7 +121,7 @@ export하는 타입은 `OS`, `Browsers`, `Engines`, `Devices`, `InAppBrowsers`, 
 
 ## Client Hints
 
-`ready`는 Chromium의 User-Agent Client Hints로 값을 보정한 뒤 이행됩니다. 이행되기 전에는 모든 값을 UA 문자열만으로 파싱합니다. 다른 브라우저에서는 `ready`가 이미 이행된 상태입니다.
+`ready`는 Chromium의 User-Agent Client Hints로 값을 보정한 뒤 이행됩니다. 이행되기 전에는 모든 값을 UA 문자열만으로 파싱합니다. 다른 브라우저에서는 `ready`가 이미 이행된 상태입니다. [Android의 '데스크톱 사이트'](#참고)에서는 최대 1초가 걸립니다.
 
 Client Hints로 보정하는 값은 다음과 같습니다.
 
@@ -131,7 +131,7 @@ Client Hints로 보정하는 값은 다음과 같습니다.
 - macOS, Android 버전(`'15.1.0'`, `'14.0.0'` 형식)
 - 디바이스 형태
 
-Client Hints가 없으면 Windows 11은 `'10'`으로 감지됩니다. Windows 10과 11의 UA 문자열은 모두 `Windows NT 10.0`입니다.
+Client Hints가 없으면 Windows 11은 `'10'`으로 감지됩니다. Windows 10과 11의 UA 문자열은 모두 `Windows NT 10.0`입니다. macOS 11 이상은 Safari에서 `'10.15.7'`, Firefox에서 `'10.15'`로 감지됩니다.
 
 `Promise`가 없는 엔진(IE 9–11 등)에서 `ready`는 `then`, `catch`, `finally`만 있는 객체이며, 콜백을 바로 실행합니다. `whenReady(callback)`는 모든 엔진에서 같은 방식으로 사용합니다.
 
@@ -158,12 +158,13 @@ PlatformKit.webview      // true
 PlatformKit.inAppBrowser // 'kakaotalk'
 ```
 
-- iOS의 인앱 브라우저는 UA에 `Safari` 토큰이 없습니다. `browser`는 `{ name: 'safari', version: '' }`이고, 앱 이름은 `inAppBrowser`로 확인합니다.
+- iOS의 인앱 브라우저에서 `browser.name`은 `'safari'`입니다. UA에 `Version/`이 없으면 `browser.version`은 `''`입니다. 앱 이름은 `inAppBrowser`로 확인합니다.
 - `webview`가 `true`인 경우는 다음과 같습니다.
   - Android의 `wv` 토큰
   - `Version/x Chrome/y` 조합(Android 웹뷰, 구형 Android 기본 브라우저)
   - `Electron/` 토큰
   - `Safari` 토큰이 없는 iPhone, iPad, iPod UA
+  - `Safari` 토큰이 없는 iPad 앱의 macOS UA
   - 인앱 브라우저
 
 ## GPU
@@ -192,7 +193,7 @@ PlatformKit.gpu.architecture // 'metal-3'
 - 접근할 때마다 동결된 스냅샷을 반환합니다. WebGPU 필드는 `gpuReady` 이후 `gpu`에 다시 접근해 확인합니다.
 - `gpuReady`는 2초 안에 이행되며 거부되지 않습니다. 이후에 도착한 WebGPU 결과도 `gpu`에 반영됩니다.
 - 브라우저는 GPU 정보를 의도적으로 단순화합니다. Safari는 `Apple GPU`, Firefox는 묶음 처리된 모델명을 반환하고, Chromium의 WebGPU는 `device`와 `description`을 비워 둡니다. 알 수 없는 필드는 `''`입니다.
-- 기본 어댑터를 요청합니다. GPU가 2개인 노트북에서는 보통 내장 GPU입니다.
+- 브라우저의 기본 어댑터를 요청합니다.
 - `userAgent`를 지정해도 `gpu`는 바뀌지 않습니다.
 
 ---
@@ -201,12 +202,18 @@ PlatformKit.gpu.architecture // 'metal-3'
 
 - UA 문자열은 위조할 수 있습니다. 브라우저가 지원하는 기능은 기능 감지로 확인합니다.
 - **iPadOS** Safari는 macOS UA를 사용합니다. 실제 UA에서는 `navigator.standalone`이 있고 `maxTouchPoints > 2`인 macOS를 iPadOS로 감지합니다(`os.name`은 `ios`, `device`는 `tablet`). `os.version`은 Safari의 `Version/` 값이며, UA에 해당 값이 없으면 `''`입니다.
+- **Android의 데스크톱 사이트**를 켜면 UA가 Linux로 바뀝니다. 실제 UA에서는 `window.orientation`이 있는 Linux를 `android`로 감지합니다.
+  - `os.version`과 `device`는 `SharedWorker`로 확인하며, `ready` 이후에 반영됩니다.
+  - `SharedWorker`가 없으면 `os.version`은 `''`, `device`는 `tablet`입니다.
+  - CSP를 적용한 페이지에는 `worker-src blob:`을 추가합니다.
+- **폴더블**(Galaxy Z Fold, Pixel Fold 등)은 모델명으로 감지합니다. 접거나 펼친 상태 모두 `device`는 `mobile`입니다. Firefox와 HTTP 페이지에서는 모델명을 확인할 수 없습니다. 이때 펼친 폴더블은 `tablet`으로 감지될 수 있습니다.
+- `standalone`은 디스플레이 모드가 `standalone`, `minimal-ui`, `window-controls-overlay`이면 `true`입니다. `fullscreen` 모드의 PWA는 `false`입니다.
 - **Linux 기반 플랫폼**(ChromeOS, Tizen, webOS, KaiOS)은 `linux`로 감지되고 `version`은 `''`입니다. `device`는 다음과 같습니다.
   - TV: `unknown`
   - `Mobile` 토큰: `mobile`
   - `Tablet` 토큰: `tablet`
   - 나머지: `desktop`
-- **`device`**는 Client Hints의 디바이스 형태를 먼저 사용합니다. Client Hints가 없으면 다음과 같습니다.
+- `device`는 Client Hints의 디바이스 형태를 먼저 사용합니다. Client Hints가 없거나 Android에서 `Desktop`이면 다음과 같습니다.
   - iOS: iPad 또는 Macintosh UA는 `tablet`, 나머지는 `mobile`
   - Android: `Mobile` 토큰이 있으면 `mobile`, 없으면 `tablet`
   - Windows, macOS: `desktop`
@@ -221,8 +228,9 @@ PlatformKit.gpu.architecture // 'metal-3'
 | --- | --- | --- |
 | Client Hints | Chrome 90, Edge 90, Opera 76 | UA 문자열만 사용 |
 | `Promise`(`ready`, `gpuReady`) | Chrome 32, Edge 12, Firefox 29, Safari 8 | `then`, `catch`, `finally`만 있는 객체 · 콜백 바로 실행 |
+| `SharedWorker`(Android '데스크톱 사이트'의 `os.version`, `device`) | Chrome 148, Samsung Internet 31, Firefox 33 | `''`, `tablet` |
 | `display-mode` 미디어 쿼리(iOS 외 `standalone`) | Chrome 42, Edge 79, Firefox 47, Safari 13 | `false` |
 | WebGL(`gpu.vendor`, `gpu.renderer`) | Chrome 9, Firefox 4, Safari 5.1, IE 11 | `''` |
-| WebGPU(`gpu.architecture`, `gpu.device`, `gpu.description`) | Chrome 113, Edge 113, Safari 26, Firefox 141(Windows) | `''` |
+| WebGPU(`gpu.architecture`, `gpu.device`, `gpu.description`) | Chrome 113, Edge 113, Safari 26, Firefox 141(Windows), 147(Apple Silicon macOS) | `''` |
 
 버전은 MDN browser-compat-data 기준입니다.

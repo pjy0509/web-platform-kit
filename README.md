@@ -36,7 +36,7 @@ npm install web-platform-kit
 | `PlatformKit.standalone` | `boolean` | Whether the page runs as an installed PWA |
 | `PlatformKit.gpu` | `GPU` | Graphics adapter (frozen snapshot) |
 | `PlatformKit.gpuReady` | `Promise<void>` | Resolves once the WebGPU lookup is done · never rejects |
-| `PlatformKit.compareVersion(a, b)` | `-1 \| 0 \| 1` | Numeric comparison of dotted versions |
+| `PlatformKit.compareVersion(a, b)` | `-1 \| 0 \| 1` | Numeric comparison of dotted versions · `''` is the lowest |
 
 | Type | Values |
 | --- | --- |
@@ -44,7 +44,7 @@ npm install web-platform-kit
 | `Browsers` | `'unknown' \| 'chrome' \| 'safari' \| 'edge' \| 'firefox' \| 'opera' \| 'ie' \| 'samsung'` |
 | `Engines` | `'unknown' \| 'blink' \| 'webKit' \| 'gecko' \| 'presto' \| 'trident' \| 'edgeHtml' \| 'arkWeb' \| 'netFront' \| 'khtml' \| 'tasman'` |
 | `Devices` | `'unknown' \| 'mobile' \| 'tablet' \| 'desktop'` |
-| `InAppBrowsers` | `'kakaotalk' \| 'line' \| 'instagram' \| 'facebook' \| 'naver' \| 'daum' \| 'band' \| 'wechat' \| 'twitter' \| 'tiktok'` |
+| `InAppBrowsers` | `'kakaotalk' \| 'line' \| 'instagram' \| 'facebook' \| 'naver' \| 'daum' \| 'band' \| 'wechat' \| 'twitter' \| 'tiktok' \| 'threads' \| 'linkedin' \| 'snapchat' \| 'google'` |
 | `NameVersionPair<T>` | `{ name: T, version: string }` · an unknown `version` is `''` |
 | `GPU` | See [GPU](#gpu) |
 
@@ -121,7 +121,7 @@ The exported types are `OS`, `Browsers`, `Engines`, `Devices`, `InAppBrowsers`, 
 
 ## Client Hints
 
-`ready` resolves once Chromium's User-Agent Client Hints have refined the values. Until then, every value is parsed from the UA string alone. On other browsers `ready` has already resolved.
+`ready` resolves once Chromium's User-Agent Client Hints have refined the values. Until then, every value is parsed from the UA string alone. On other browsers `ready` has already resolved, except in [Android's "Desktop site"](#notes), where it takes up to 1 second.
 
 Client Hints refine these values:
 
@@ -131,7 +131,7 @@ Client Hints refine these values:
 - the macOS and Android versions, in the form `'15.1.0'`, `'14.0.0'`
 - the device form factor
 
-Without Client Hints, Windows 11 reads `'10'`. The UA string of both Windows 10 and 11 is `Windows NT 10.0`.
+Without Client Hints, Windows 11 reads `'10'`. The UA string of both Windows 10 and 11 is `Windows NT 10.0`. Every macOS from 11 on reads `'10.15.7'` in Safari and `'10.15'` in Firefox.
 
 On engines without `Promise` (IE 9–11 and others), `ready` is an object with only `then`, `catch` and `finally`, which runs its callback at once. `whenReady(callback)` is used the same way on every engine.
 
@@ -158,12 +158,13 @@ PlatformKit.webview      // true
 PlatformKit.inAppBrowser // 'kakaotalk'
 ```
 
-- On iOS, in-app browsers send no `Safari` token. `browser` is `{ name: 'safari', version: '' }`, and `inAppBrowser` names the app.
+- In an in-app browser on iOS, `browser.name` is `'safari'`, and `browser.version` is `''` where the UA has no `Version/`. `inAppBrowser` names the app.
 - `webview` is `true` for:
   - the Android `wv` token
   - the `Version/x Chrome/y` pair (Android WebView, the old Android browser)
   - an `Electron/` token
   - an iPhone, iPad or iPod UA without a `Safari` token
+  - the macOS UA of an iPad app, which has no `Safari` token
   - any in-app browser
 
 ## GPU
@@ -192,7 +193,7 @@ PlatformKit.gpu.architecture // 'metal-3'
 - Each access returns a frozen snapshot. Access `gpu` again after `gpuReady` for the WebGPU fields.
 - `gpuReady` resolves within 2 seconds and never rejects. A WebGPU result that arrives later still updates `gpu`.
 - Browsers coarsen these values: Safari returns `Apple GPU`, Firefox a bucketed model, and Chromium's WebGPU leaves `device` and `description` empty. An unknown field is `''`.
-- The default adapter is requested. On a laptop with two GPUs it is usually the integrated one.
+- The browser's default adapter is requested.
 - Setting `userAgent` does not change `gpu`.
 
 ---
@@ -201,12 +202,18 @@ PlatformKit.gpu.architecture // 'metal-3'
 
 - UA strings can be spoofed. Use feature detection to check what a browser supports.
 - **iPadOS** Safari uses a macOS UA. On the real UA, macOS with `navigator.standalone` and `maxTouchPoints > 2` is detected as iPadOS (`os.name` is `ios`, `device` is `tablet`). `os.version` is Safari's `Version/` value, or `''` where the UA has none.
+- **Android's "Desktop site"** changes the UA to a Linux one. On the real UA, Linux with `window.orientation` is detected as `android`.
+  - `os.version` and `device` are read through a `SharedWorker` and are set once `ready` resolves.
+  - Without `SharedWorker`, `os.version` is `''` and `device` is `tablet`.
+  - A page with a CSP needs `worker-src blob:`.
+- **Foldables** (Galaxy Z Fold, Pixel Fold and others) are detected by model name. `device` is `mobile`, folded or unfolded. Firefox and HTTP pages give no model name, and an unfolded foldable can read `tablet` there.
+- **`standalone`** is `true` in the `standalone`, `minimal-ui` and `window-controls-overlay` display modes. A PWA in `fullscreen` reads `false`.
 - **Linux-based platforms** (ChromeOS, Tizen, webOS, KaiOS) are detected as `linux` with a `version` of `''`. Their `device`:
   - TV: `unknown`
   - `Mobile` token: `mobile`
   - `Tablet` token: `tablet`
   - otherwise: `desktop`
-- **`device`** takes the Client Hints form factor first. Without it:
+- **`device`** takes the Client Hints form factor first. Without it, or when it is `Desktop` on Android:
   - iOS: `tablet` for an iPad or Macintosh UA, `mobile` otherwise
   - Android: `mobile` with a `Mobile` token, `tablet` without
   - Windows, macOS: `desktop`
@@ -221,8 +228,9 @@ Runs down to **IE 9**.
 | --- | --- | --- |
 | Client Hints | Chrome 90, Edge 90, Opera 76 | UA string only |
 | `Promise` (`ready`, `gpuReady`) | Chrome 32, Edge 12, Firefox 29, Safari 8 | Object with only `then`, `catch`, `finally` · runs its callback at once |
+| `SharedWorker` (`os.version`, `device` in Android's "Desktop site") | Chrome 148, Samsung Internet 31, Firefox 33 | `''`, `tablet` |
 | `display-mode` media query (`standalone` outside iOS) | Chrome 42, Edge 79, Firefox 47, Safari 13 | `false` |
 | WebGL (`gpu.vendor`, `gpu.renderer`) | Chrome 9, Firefox 4, Safari 5.1, IE 11 | `''` |
-| WebGPU (`gpu.architecture`, `gpu.device`, `gpu.description`) | Chrome 113, Edge 113, Safari 26, Firefox 141 (Windows) | `''` |
+| WebGPU (`gpu.architecture`, `gpu.device`, `gpu.description`) | Chrome 113, Edge 113, Safari 26, Firefox 141 (Windows), 147 (macOS on Apple silicon) | `''` |
 
 Versions are from MDN browser-compat-data.

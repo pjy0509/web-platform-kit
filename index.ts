@@ -67,11 +67,30 @@ interface MediaQueryListLike {
     matches: boolean;
 }
 
+interface MessagePortLike {
+    onmessage: ((event: { data: unknown }) => void) | null;
+}
+
+interface SharedWorkerLike {
+    port: MessagePortLike;
+    onerror: (() => void) | null;
+}
+
+interface URLLike {
+    createObjectURL(blob: unknown): string;
+
+    revokeObjectURL(url: string): void;
+}
+
 interface GlobalLike {
     navigator?: NavigatorLike;
     process?: NodeProcessLike;
     document?: DocumentLike;
+    orientation?: unknown;
     OffscreenCanvas?: new (width: number, height: number) => CanvasLike;
+    SharedWorker?: new (url: string) => SharedWorkerLike;
+    Blob?: new (parts: string[], options: { type: string }) => unknown;
+    URL?: URLLike;
 
     matchMedia?(query: string): MediaQueryListLike;
 
@@ -110,9 +129,11 @@ export interface PlatformKitInstance {
      * Resolves once the asynchronous User-Agent Client Hints have merged in.
      *
      * @remarks
-     * Before this settles, `os` / `browser` / `engine` return values parsed from the
-     * UA string alone. On non-Chromium browsers it resolves immediately, since Client
-     * Hints are unavailable there. Re-created whenever `userAgent` is set.
+     * Before this settles, `os` / `browser` / `engine` / `device` return values parsed from
+     * the UA string alone. On non-Chromium browsers and on pages served over plain HTTP it
+     * resolves immediately, since Client Hints are unavailable there. On Android with "Desktop
+     * site" on, it also waits, for up to 1 second, for the browser's original UA (see
+     * {@link PlatformKitInstance.os}). Re-created whenever `userAgent` is set.
      */
     get ready(): Promise<void>;
 
@@ -164,6 +185,11 @@ export interface PlatformKitInstance {
      * On the real UA, iPadOS sending a macOS UA is re-classified to `'ios'` when
      * `navigator.standalone` exists and `maxTouchPoints > 2`; its version is Safari's
      * `Version/` value, or `''` where the UA states none.
+     * Android browsers send a Linux desktop UA when "Desktop site" is on, which is the default
+     * on many tablets. The real UA is then re-classified to `'android'` when `window.orientation`
+     * exists; the version is read from a `SharedWorker`, which still gets the browser's own UA,
+     * and stays `''` where that is unavailable (Chrome 147, Samsung Internet 30 and earlier, or
+     * a CSP that blocks `blob:` workers).
      * On Chromium, Client Hints give Windows as `'7'`, `'8'`, `'8.1'`, `'10'` or `'11'`.
      */
     get os(): NameVersionPair<OS>;
@@ -194,6 +220,11 @@ export interface PlatformKitInstance {
      * iOS is split by the `iPad` marker and Android by the presence of the `Mobile` token,
      * which tablets omit. `mobile: false` on its own is not treated as desktop, since it
      * cannot distinguish a tablet from one.
+     * Chrome treats an unfolded foldable as a tablet, so foldables are recognised by their model,
+     * from Client Hints or the UA, and are always `'mobile'`. Where neither states the model
+     * (Firefox, or a page served over plain HTTP), an unfolded one can read as `'tablet'`.
+     * With "Desktop site" on, an Android device is `'tablet'` unless its original UA says
+     * otherwise.
      */
     get device(): Devices;
 
@@ -202,8 +233,8 @@ export interface PlatformKitInstance {
      *
      * @remarks
      * Detected from explicit host signals: the Android `wv` token, the legacy
-     * `Version/x Chrome/y` pairing, an `Electron/` token, an iOS UA carrying no `Safari`
-     * token, or any recognised {@link PlatformKitInstance.inAppBrowser}.
+     * `Version/x Chrome/y` pairing, an `Electron/` token, an iOS UA (or an iPad's macOS one)
+     * carrying no `Safari` token, or any recognised {@link PlatformKitInstance.inAppBrowser}.
      */
     get webview(): boolean;
 
@@ -213,9 +244,9 @@ export interface PlatformKitInstance {
      * @remarks
      * These are the messenger and social apps that render pages in their own embedded
      * browser, where features such as file upload, downloads and `window.open` routinely
-     * behave differently from the platform browser. On iOS such hosts omit the `Safari`
-     * token, so {@link PlatformKitInstance.browser} reports `'safari'` with no version —
-     * this property tells you which app is actually in front of the user.
+     * behave differently from the platform browser. On iOS
+     * {@link PlatformKitInstance.browser} reports `'safari'` for them, without a version where
+     * the UA states none — this property tells you which app is actually in front of the user.
      */
     get inAppBrowser(): InAppBrowsers | null;
 
@@ -225,11 +256,12 @@ export interface PlatformKitInstance {
     get node(): boolean;
 
     /**
-     * Whether the page is running as an installed PWA (standalone display mode).
+     * Whether the page is running as an installed PWA.
      *
      * @remarks
-     * On iOS this reads `navigator.standalone`; elsewhere it checks the
-     * `(display-mode: standalone)` media query.
+     * On iOS this reads `navigator.standalone`; elsewhere it checks the `display-mode` media
+     * feature for `standalone`, `minimal-ui` and `window-controls-overlay`. `fullscreen` is not
+     * included, since an ordinary tab matches it after `requestFullscreen()`.
      */
     get standalone(): boolean;
 
@@ -245,8 +277,7 @@ export interface PlatformKitInstance {
      *
      * Browsers deliberately coarsen this: Safari reports `'Apple GPU'`, Firefox a bucketed
      * model, and Chromium's WebGPU leaves `device` / `description` empty. Unknown fields are
-     * `''`. The default adapter is requested, which on dual-GPU laptops is usually the
-     * integrated one. This describes the real hardware, so a
+     * `''`. The browser's default adapter is requested. This describes the real hardware, so a
      * {@link PlatformKitInstance.userAgent} override does not affect it.
      */
     get gpu(): GPU;
@@ -267,9 +298,9 @@ export interface PlatformKitInstance {
      *
      * @remarks
      * Compares segment by segment as integers, treating missing segments as `0`
-     * (so `'15'` equals `'15.0'`). Intended for numeric versions; Windows label
-     * strings such as `'XP'` or `'Vista'` are not numeric and will not compare
-     * meaningfully — compare within a single OS's numeric versions.
+     * (so `'15'` equals `'15.0'`). A segment that is not a number is also `0`, so an unknown
+     * version (`''`) is lower than any known one, and so are Windows names such as `'XP'` or
+     * `'Vista'`. Compare within a single OS's numeric versions.
      */
     compareVersion(lhs: string, rhs: string): -1 | 0 | 1;
 }
@@ -279,7 +310,7 @@ export type OS = 'unknown' | 'windows' | 'macos' | 'android' | 'ios' | 'linux';
 export type Browsers = 'unknown' | 'chrome' | 'safari' | 'edge' | 'firefox' | 'opera' | 'ie' | 'samsung';
 export type Engines = 'unknown' | 'edgeHtml' | 'arkWeb' | 'blink' | 'presto' | 'webKit' | 'trident' | 'netFront' | 'khtml' | 'tasman' | 'gecko';
 export type Devices = 'unknown' | 'mobile' | 'tablet' | 'desktop';
-export type InAppBrowsers = 'kakaotalk' | 'line' | 'instagram' | 'facebook' | 'naver' | 'daum' | 'band' | 'wechat' | 'twitter' | 'tiktok';
+export type InAppBrowsers = 'kakaotalk' | 'line' | 'instagram' | 'facebook' | 'naver' | 'daum' | 'band' | 'wechat' | 'twitter' | 'tiktok' | 'threads' | 'linkedin' | 'snapchat' | 'google';
 type VersionResolver = undefined | string | ((value: string | undefined) => string);
 
 interface ModernUserAgentDataBrand {
@@ -293,7 +324,14 @@ interface UserAgentDataValues {
     platformVersion?: string | null | undefined;
     platform?: string | null | undefined;
     formFactors?: string[] | null | undefined;
+    model?: string | null | undefined;
     mobile?: boolean;
+}
+
+interface OriginalUserAgent {
+    userAgent?: string;
+    platformVersion?: string;
+    model?: string;
 }
 
 interface UserAgentData {
@@ -358,6 +396,9 @@ const GLOBAL: GlobalLike = getGlobal();
 const NAVIGATOR: NavigatorLike | undefined = GLOBAL.navigator;
 const USER_AGENT: string = typeof NAVIGATOR !== 'undefined' && NAVIGATOR !== null && typeof NAVIGATOR.userAgent === 'string' ? NAVIGATOR.userAgent : '';
 const USER_AGENT_DATA: UserAgentData | undefined = typeof NAVIGATOR !== 'undefined' && NAVIGATOR !== null ? NAVIGATOR.userAgentData : undefined;
+
+// Android browsers send a desktop Linux UA for "Desktop site", which is on by default on many tablets. `window.orientation` exists in every Android browser and in no desktop one.
+const ANDROID_DESKTOP_SITE: boolean = /\bx11; .*linux/i.test(USER_AGENT) && typeof GLOBAL.orientation !== 'undefined';
 
 const OS_RESOLVER_MAP: [RegExp, OS, VersionResolver?][] = [
     // Windows RT
@@ -459,8 +500,8 @@ const BROWSER_RESOLVER_MAP: [RegExp, Browsers, VersionResolver?][] = [
     // Safari (< 3.0): builds below 523, Safari 3's WebKit
     [/webkit.+?(?:mobile ?safari|safari)\/([1-4]?\d{1,2}|5[01]\d|52[0-2])\b/i, 'safari', resolveOldSafariVersion],
 
-    // iOS in-app WKWebView
-    [/(?:iphone|ipad|ipod).+applewebkit(?!.*safari)/i, 'safari'],
+    // Apps' WKWebView on iOS, with or without a `Safari/` token
+    [/(?:iphone|ipad|ipod).+applewebkit/i, 'safari', ''],
 
     // Firefox Mobile
     [/(?:mobile|tablet);.*firefox\/([\w.-]+)/i, 'firefox'],
@@ -494,16 +535,42 @@ const ENGINE_RESOLVER_MAP: [RegExp, Engines, VersionResolver?][] = [
 ];
 
 const IN_APP_BROWSER_RESOLVER_MAP: [RegExp, InAppBrowsers][] = [
-    [/kakaotalk/i, 'kakaotalk'],
+    // `kakaotalk-scrap` is KakaoTalk's link-preview crawler
+    [/kakaotalk(?!-scrap)/i, 'kakaotalk'],
     [/\bline\/[\d.]/i, 'line'],
     [/instagram/i, 'instagram'],
+    [/\bbarcelona[ \/][\d.]/i, 'threads'],
     [/\bfban\/|\bfbav\/|fb_iab/i, 'facebook'],
     [/naver\(inapp/i, 'naver'],
     [/daumapps/i, 'daum'],
     [/\bband\/[\d.]/i, 'band'],
     [/micromessenger/i, 'wechat'],
     [/twitter for|twitterandroid/i, 'twitter'],
-    [/musical_ly|bytedancewebview|\btiktok/i, 'tiktok'],
+    // `TikTokSpider` is a crawler, and gives an address at `tiktok.com`
+    [/musical_ly|bytedancewebview|\btiktok(?!spider|\.com)/i, 'tiktok'],
+    [/\blinkedinapp\b/i, 'linkedin'],
+    [/snapchat\/[\d.]/i, 'snapchat'],
+    [/\bgsa\/[\d.]/i, 'google'],
+];
+
+// Phones that unfold to a tablet-sized screen; unfolded, Chrome drops `Mobile` from their UA. Models from Google Play's supported device list.
+const FOLDABLE_MODEL_PATTERNS: RegExp[] = [
+    // Google Pixel Fold, motorola razr fold
+    /\bfold\b/i,
+    // Samsung Galaxy Z Fold and TriFold, with the Chinese W series
+    /\bsm-(?:f9\d\d|w20[2-9]\d|w90\d\d)/i,
+    // Samsung Galaxy Z Fold sold by docomo and au
+    /\b(?:sc-(?:55[b-e]|56[fg]|57g)|scv44|scg(?:11|16|22|28|34|39|41))\b/i,
+    // OnePlus Open, Oppo Find N
+    /\b(?:cph(?:2499|2551|2671|2765)|peum00|phn110|p(?:kh|lp)1[12]0)\b/i,
+    // Honor Magic V
+    /\b(?:ver|fcp|mbh|pnm|fri)-/i,
+    // vivo X Fold
+    /\bv(?:2178a|2229a|2266a|2303a|2330|2337a|2429|2436a|2545a|2559)\b/i,
+    // Xiaomi MIX Fold, Xiaomi 18 Fold
+    /\b(?:m2011j18c|22061218c|2308cpxd0c|24072px77c|2608bpx34c)\b/i,
+    // Tecno Phantom V Fold, nubia Fold
+    /\b(?:tecno a[de]10|a502zt)\b/i,
 ];
 
 const HIGH_ENTROPY_BRAND_NAME_MAP: Record<string, string> = {
@@ -597,10 +664,10 @@ function compareVersion(lhs: string, rhs: string): -1 | 0 | 1 {
         let a: number;
         let b: number;
 
-        if (i < pa.length) a = parseInt(pa[i], 10);
+        if (i < pa.length) a = parseInt(pa[i], 10) || 0;
         else a = 0;
 
-        if (i < pb.length) b = parseInt(pb[i], 10);
+        if (i < pb.length) b = parseInt(pb[i], 10) || 0;
         else b = 0;
 
         if (a > b) return 1;
@@ -634,11 +701,15 @@ function parseOS(): NameVersionPair<OS> {
     // Safari on iOS/iPadOS 26 and later freezes the UA's OS version in 18.x (18_6, 18_6_2, then 18_7: WebKit bugs 298260, 298473); its `Version/` carries the real one.
     if (name === 'ios' && parseInt(version.split('.')[0], 10) === 18) {
         const safariVersion: string = parseSafariVersion();
+        // Facebook's (`FBSV/26.0`) and Instagram's (`; iOS 26_0`) UAs have no `Version/`, but state the version themselves.
+        const appVersion: RegExpExecArray | null = /(?:fbsv\/|; ios )(\d+(?:[._]\d+)*)/i.exec(currentUserAgent);
 
         if (parseInt(safariVersion.split('.')[0], 10) >= 26) version = safariVersion;
+        else if (appVersion !== null && parseInt(appVersion[1], 10) >= 26) version = resolveUnderscoreVersion(appVersion[1]);
     }
 
     if (currentUserAgent === USER_AGENT) {
+        if (ANDROID_DESKTOP_SITE) name = 'android';
         if (typeof parsedFromHighEntropyValuesOSName !== 'undefined') name = parsedFromHighEntropyValuesOSName;
         if (typeof parsedFromHighEntropyValuesOSVersion !== 'undefined') version = parsedFromHighEntropyValuesOSVersion;
 
@@ -655,7 +726,28 @@ function parseOS(): NameVersionPair<OS> {
     };
 }
 
-function parseBrowser(): NameVersionPair<Browsers> {
+/**
+ * Whether this is a web view in an iPad app. It sends macOS's UA like iPadOS Safari, but
+ * without the `Safari` token every browser there has.
+ */
+function isIPadWebview(osName: OS): boolean {
+    return osName === 'ios' && /macintosh.+applewebkit(?!.*safari)/i.test(currentUserAgent);
+}
+
+/**
+ * Whether a model name, or a UA stating one, is a phone that unfolds to a tablet-sized screen.
+ */
+function isFoldable(value: string | null | undefined): boolean {
+    if (typeof value !== 'string') return false;
+
+    for (let i: number = 0; i < FOLDABLE_MODEL_PATTERNS.length; i++) {
+        if (FOLDABLE_MODEL_PATTERNS[i].test(value)) return true;
+    }
+
+    return false;
+}
+
+function parseBrowser(osName: OS): NameVersionPair<Browsers> {
     let name: Browsers = 'unknown';
     let version: string = '';
 
@@ -669,6 +761,8 @@ function parseBrowser(): NameVersionPair<Browsers> {
             break;
         }
     }
+
+    if (name === 'unknown' && isIPadWebview(osName)) name = 'safari';
 
     if (currentUserAgent === USER_AGENT) {
         if (typeof parsedFromHighEntropyValuesBrowserName !== 'undefined') name = parsedFromHighEntropyValuesBrowserName;
@@ -722,6 +816,7 @@ function parseWebview(): boolean {
     if (/\belectron\//i.test(currentUserAgent)) return true;
     // iOS WKWebView: an iOS UA with no `Safari` token at all
     if (/iphone|ipad|ipod/i.test(currentUserAgent) && /applewebkit/i.test(currentUserAgent) && /safari/i.test(currentUserAgent) === false) return true;
+    if (isIPadWebview(getParsedCache().os.name)) return true;
 
     return parseInAppBrowser() !== null;
 }
@@ -733,6 +828,7 @@ function parseWebview(): boolean {
  * Client Hints `formFactors` wins when present. Otherwise iOS is split by the `iPad`
  * marker (iPadOS sends a desktop UA, which {@link parseOS} already re-classifies via
  * `maxTouchPoints`), and Android by the presence of the `Mobile` token — tablets omit it.
+ * So do unfolded foldables, which are told apart by their model.
  */
 function parseDevice(): Devices {
     if (currentUserAgent === USER_AGENT && parsedFromHighEntropyValuesDevice !== null) return parsedFromHighEntropyValuesDevice;
@@ -745,7 +841,7 @@ function parseDevice(): Devices {
         return 'mobile';
     }
 
-    if (osName === 'android') return /\bmobile\b/i.test(currentUserAgent) ? 'mobile' : 'tablet';
+    if (osName === 'android') return /\bmobile\b/i.test(currentUserAgent) || isFoldable(currentUserAgent) ? 'mobile' : 'tablet';
     if (osName === 'windows' || osName === 'macos') return 'desktop';
 
     if (osName === 'linux') {
@@ -764,10 +860,12 @@ function parseDevice(): Devices {
 function getParsedCache(): ParsedCache {
     if (parsedCache !== null && parsedCache.userAgent === currentUserAgent) return parsedCache;
 
+    const os: NameVersionPair<OS> = parseOS();
+
     parsedCache = {
         userAgent: currentUserAgent,
-        os: parseOS(),
-        browser: parseBrowser(),
+        os: os,
+        browser: parseBrowser(os.name),
         engine: parseEngine(),
     };
 
@@ -813,17 +911,30 @@ function resolvedThenable(): Promise<void> {
     return thenable as unknown as Promise<void>;
 }
 
+/**
+ * The Client Hints version to use, or `undefined` to keep the UA's. A web view answers with a
+ * shortened version (`14` where its UA says `14.0.1`), and an empty hint states nothing.
+ */
+function resolveHintVersion(parsed: string, hint: string): string | undefined {
+    if (typeof hint !== 'string' || hint === '' || parsed.indexOf(hint + '.') === 0) return undefined;
+
+    return hint;
+}
+
 function parseFromHighEntropyValues(): Promise<void> {
     if (typeof USER_AGENT_DATA === 'undefined' || typeof USER_AGENT_DATA.getHighEntropyValues === 'undefined') return resolvedThenable();
 
     return USER_AGENT_DATA
-        .getHighEntropyValues(['brands', 'fullVersionList', 'mobile', 'platform', 'platformVersion', 'formFactors'])
+        .getHighEntropyValues(['brands', 'fullVersionList', 'mobile', 'platform', 'platformVersion', 'formFactors', 'model'])
         .then(function (result: UserAgentDataValues): void {
             try {
                 const brands: UserAgentDataBrand[] = result.fullVersionList || result.brands || [];
                 const platformVersion: string | null | undefined = result.platformVersion;
                 const platform: string | null | undefined = result.platform;
-                let browserName: string = getParsedCache().browser.name;
+                const parsed: ParsedCache = getParsedCache();
+                // In "Desktop site" the hints call Android `Linux` and the device a desktop. An Android laptop sends the same UA, but its hints say `Android`.
+                const desktopSite: boolean = ANDROID_DESKTOP_SITE && !/android/i.test(String(platform));
+                let browserName: string = parsed.browser.name;
                 let prevBrandName: string | null = null;
 
                 for (let i: number = 0; i < brands.length; i++) {
@@ -832,6 +943,8 @@ function parseFromHighEntropyValues(): Promise<void> {
                     let brandName: string = brand.brand;
 
                     if (/not.a.brand/i.test(brandName)) continue;
+                    // Whale, Yandex and other browsers whose UA reads as Chrome add their own brand, with their own version number.
+                    if (parsed.browser.name === 'chrome' && brandName !== 'Chromium' && typeof HIGH_ENTROPY_BRAND_NAME_MAP[brandName] === 'undefined') continue;
 
                     // `browserName` starts as the parsed lower-case name (`'chrome'`), so the Chromium tests ignore case.
                     if (prevBrandName === null || (/chrom/i.test(prevBrandName) && brandName !== 'Chromium') || (prevBrandName === 'Edge' && /WebView2/.test(brandName))) {
@@ -845,31 +958,31 @@ function parseFromHighEntropyValues(): Promise<void> {
                             else if (browserName === 'Edge' || browserName === 'Edge WebView2') parsedFromHighEntropyValuesBrowserName = 'edge';
                             else if (browserName === 'Opera Mobi') parsedFromHighEntropyValuesBrowserName = 'opera';
 
-                            parsedFromHighEntropyValuesBrowserVersion = brandVersion;
+                            parsedFromHighEntropyValuesBrowserVersion = resolveHintVersion(parsed.browser.version, brandVersion);
                         }
 
                         prevBrandName = brandName;
                     }
 
-                    if (brandName === 'Chromium') parsedFromHighEntropyValuesEngineVersion = brandVersion;
+                    if (brandName === 'Chromium') parsedFromHighEntropyValuesEngineVersion = resolveHintVersion(parsed.engine.version, brandVersion);
                 }
 
-                if (typeof platformVersion === 'string') {
+                if (typeof platformVersion === 'string' && !desktopSite) {
                     if (/linux|chrom(?:e|ium) ?os/i.test(String(result.platform))) {
                         // ChromeOS reports its own build number here, which is not a Linux version.
                         parsedFromHighEntropyValuesOSVersion = '';
-                    } else if (getParsedCache().os.name === 'windows') {
+                    } else if (parsed.os.name === 'windows') {
                         // Only a UA stating `Windows NT 10.0` is ambiguous (10, 11, or 7–8.1 behind a reduced UA). Before its UniversalApiContract
                         // source, Chromium sent the NT version here (6.1 on Windows 7), so a UA naming an older Windows keeps its own version.
-                        const windowsVersion: string = getParsedCache().os.version === '10' ? resolveWindowsPlatformVersion(platformVersion) : '';
+                        const windowsVersion: string = parsed.os.version === '10' ? resolveWindowsPlatformVersion(platformVersion) : '';
 
                         if (windowsVersion !== '') parsedFromHighEntropyValuesOSVersion = windowsVersion;
                     } else {
-                        parsedFromHighEntropyValuesOSVersion = platformVersion;
+                        parsedFromHighEntropyValuesOSVersion = resolveHintVersion(parsed.os.version, platformVersion);
                     }
                 }
 
-                if (typeof platform === 'string') {
+                if (typeof platform === 'string' && !desktopSite) {
                     if (/android/i.test(platform)) parsedFromHighEntropyValuesOSName = 'android';
                     else if (/ios|iphone|ipad/i.test(platform)) parsedFromHighEntropyValuesOSName = 'ios';
                     else if (/windows|win32/i.test(platform)) parsedFromHighEntropyValuesOSName = 'windows';
@@ -879,17 +992,19 @@ function parseFromHighEntropyValues(): Promise<void> {
 
                 const formFactors: string[] | null | undefined = result.formFactors;
 
-                if (typeof formFactors !== 'undefined' && formFactors !== null && typeof formFactors.length === 'number') {
+                if (typeof formFactors !== 'undefined' && formFactors !== null && typeof formFactors.length === 'number' && !desktopSite) {
                     for (let i: number = 0; i < formFactors.length; i++) {
                         const formFactor: string = String(formFactors[i]).toLowerCase();
 
                         if (formFactor === 'tablet') parsedFromHighEntropyValuesDevice = 'tablet';
                         else if (formFactor === 'mobile') parsedFromHighEntropyValuesDevice = 'mobile';
-                        else if (formFactor === 'desktop') parsedFromHighEntropyValuesDevice = 'desktop';
+                        // Chrome answers `Desktop` on Android tablets, whose UA then says `Android` without `Mobile`.
+                        else if (formFactor === 'desktop' && !/android/i.test(USER_AGENT)) parsedFromHighEntropyValuesDevice = 'desktop';
                     }
                 }
 
                 if (parsedFromHighEntropyValuesDevice === null && result.mobile === true) parsedFromHighEntropyValuesDevice = 'mobile';
+                if (isFoldable(result.model)) parsedFromHighEntropyValuesDevice = 'mobile';
             } catch (_: unknown) {
             } finally {
                 parsedCache = null;
@@ -898,6 +1013,73 @@ function parseFromHighEntropyValues(): Promise<void> {
         .catch(function (): void {
             parsedCache = null;
         });
+}
+
+const ORIGINAL_USER_AGENT_TIMEOUT: number = 1000;
+const ORIGINAL_USER_AGENT_WORKER: string = 'onconnect=function(e){var n=navigator,d=n.userAgentData;function s(h){e.ports[0].postMessage({userAgent:n.userAgent,platformVersion:h&&h.platformVersion,model:h&&h.model});close()}if(d&&d.getHighEntropyValues)d.getHighEntropyValues(["platformVersion","model"]).then(s,function(){s()});else s()}';
+
+function mergeOriginalUserAgent(original: OriginalUserAgent | null | undefined): void {
+    if (typeof original === 'undefined' || original === null || typeof original.userAgent !== 'string') return;
+
+    const matched: RegExpExecArray | null = /android ([\d.]+)/i.exec(original.userAgent);
+
+    if (matched === null) return;
+
+    parsedFromHighEntropyValuesOSVersion = original.platformVersion || matched[1];
+
+    // Firefox says `Mobile` on tablets too.
+    if (isFoldable(original.model) || (/\bmobile\b/i.test(original.userAgent) && !/firefox/i.test(original.userAgent))) parsedFromHighEntropyValuesDevice = 'mobile';
+
+    parsedCache = null;
+}
+
+/**
+ * Reads the UA and Client Hints that "Desktop site" replaced.
+ *
+ * @remarks
+ * Chromium and Firefox replace them per tab, and a shared worker belongs to no tab, so it still
+ * gets the browser's own. Where there is no `SharedWorker` (Chrome 147, Samsung Internet 30 and
+ * earlier) or the page's CSP blocks it, the version stays `''` and the device `'tablet'`.
+ */
+function lookupOriginalUserAgent(): Promise<void> {
+    const SharedWorkerConstructor: (new (url: string) => SharedWorkerLike) | undefined = GLOBAL.SharedWorker;
+    const BlobConstructor: (new (parts: string[], options: { type: string }) => unknown) | undefined = GLOBAL.Blob;
+    const url: URLLike | undefined = GLOBAL.URL;
+
+    if (typeof Promise !== 'function' || typeof SharedWorkerConstructor !== 'function' || typeof BlobConstructor !== 'function' || typeof url === 'undefined' || typeof url.createObjectURL !== 'function') return resolvedThenable();
+
+    return new Promise<void>(function (resolve: () => void): void {
+        try {
+            const source: string = url.createObjectURL(new BlobConstructor([ORIGINAL_USER_AGENT_WORKER], {type: 'text/javascript'}));
+
+            const settle: () => void = function (): void {
+                url.revokeObjectURL(source);
+                resolve();
+            };
+
+            // A late answer still updates the result.
+            if (typeof GLOBAL.setTimeout === 'function') GLOBAL.setTimeout(resolve, ORIGINAL_USER_AGENT_TIMEOUT);
+
+            const worker: SharedWorkerLike = new SharedWorkerConstructor(source);
+
+            worker.onerror = settle;
+            worker.port.onmessage = function (event: { data: unknown }): void {
+                mergeOriginalUserAgent(event.data as OriginalUserAgent);
+                settle();
+            };
+        } catch (_: unknown) {
+            resolve();
+        }
+    });
+}
+
+function refine(): Promise<void> {
+    const hints: Promise<void> = parseFromHighEntropyValues();
+
+    if (!ANDROID_DESKTOP_SITE || typeof Promise !== 'function') return hints;
+
+    return Promise.all([hints, lookupOriginalUserAgent()]).then(function (): void {
+    });
 }
 
 const GPU_LOOKUP_TIMEOUT: number = 2000;
@@ -1087,7 +1269,7 @@ function startGPU(): Promise<void> {
     return gpuReady = lookupWebGPU();
 }
 
-ready = parseFromHighEntropyValues();
+ready = refine();
 
 const PlatformKit: PlatformKitInstance = {
     version: packageJSON.version,
@@ -1111,7 +1293,7 @@ const PlatformKit: PlatformKitInstance = {
         invalidateCache();
 
         // Client Hints describe the real environment, so they are only merged back in when the real UA is active. Re-requesting them for a custom UA is pure waste.
-        ready = userAgent === USER_AGENT ? parseFromHighEntropyValues() : resolvedThenable();
+        ready = userAgent === USER_AGENT ? refine() : resolvedThenable();
     },
 
     reset(): void {
@@ -1120,7 +1302,7 @@ const PlatformKit: PlatformKitInstance = {
         currentUserAgent = USER_AGENT;
         invalidateCache();
 
-        ready = parseFromHighEntropyValues();
+        ready = refine();
     },
 
     get userAgent(): string {
@@ -1164,7 +1346,7 @@ const PlatformKit: PlatformKitInstance = {
         if (typeof GLOBAL.matchMedia !== 'function') return false;
 
         try {
-            return GLOBAL.matchMedia('(display-mode: standalone)').matches === true;
+            return GLOBAL.matchMedia('(display-mode: standalone), (display-mode: minimal-ui), (display-mode: window-controls-overlay)').matches === true;
         } catch (_: unknown) {
             return false;
         }
