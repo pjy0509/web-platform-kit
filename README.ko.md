@@ -26,6 +26,7 @@ npm install web-platform-kit
 | `PlatformKit.whenReady(callback)` | `void` | `ready`의 콜백 형태 |
 | `PlatformKit.userAgent` | `string` (get/set) | 현재 사용하는 UA 문자열 · 지정하면 해당 문자열 파싱 |
 | `PlatformKit.reset()` | `void` | 실제 UA로 복원 · Client Hints 다시 요청 |
+| `PlatformKit.highEntropyValues` | `HighEntropyValues \| null` | 브라우저가 보낸 Client Hints(동결된 스냅샷) · 없으면 `null` |
 | `PlatformKit.os` | `NameVersionPair<OS>` | 운영체제 |
 | `PlatformKit.browser` | `NameVersionPair<Browsers>` | 브라우저 |
 | `PlatformKit.engine` | `NameVersionPair<Engines>` | 렌더링 엔진 |
@@ -46,6 +47,8 @@ npm install web-platform-kit
 | `Devices` | `'unknown' \| 'mobile' \| 'tablet' \| 'desktop'` |
 | `InAppBrowsers` | `'kakaotalk' \| 'line' \| 'instagram' \| 'facebook' \| 'naver' \| 'daum' \| 'band' \| 'wechat' \| 'twitter' \| 'tiktok' \| 'threads' \| 'linkedin' \| 'snapchat' \| 'google'` |
 | `NameVersionPair<T>` | `{ name: T, version: string }` · 알 수 없는 `version`은 `''` |
+| `HighEntropyValues` | [Client Hints](#client-hints) 참조 |
+| `HighEntropyBrand` | `{ brand: string, version: string }` |
 | `GPU` | [GPU](#gpu) 참조 |
 
 ---
@@ -117,7 +120,7 @@ function isModernSafari(): boolean {
 }
 ```
 
-export하는 타입은 `OS`, `Browsers`, `Engines`, `Devices`, `InAppBrowsers`, `NameVersionPair<T>`, `GPU`, `PlatformKitInstance`(싱글톤)입니다.
+export하는 타입은 `OS`, `Browsers`, `Engines`, `Devices`, `InAppBrowsers`, `NameVersionPair<T>`, `HighEntropyValues`, `HighEntropyBrand`, `GPU`, `PlatformKitInstance`(싱글톤)입니다.
 
 ## Client Hints
 
@@ -132,6 +135,23 @@ Client Hints로 보정하는 값은 다음과 같습니다.
 - 디바이스 형태
 
 Client Hints가 없으면 Windows 11은 `'10'`으로 감지됩니다. Windows 10과 11의 UA 문자열은 모두 `Windows NT 10.0`입니다. macOS 11 이상은 Safari에서 `'10.15.7'`, Firefox에서 `'10.15'`로 감지됩니다.
+
+`highEntropyValues`는 브라우저가 보낸 Client Hints입니다.
+
+```js
+await PlatformKit.ready
+PlatformKit.highEntropyValues
+// { brands: [{ brand: 'Chromium', version: '159' }, …],
+//   fullVersionList: [{ brand: 'Chromium', version: '159.0.8154.59' }, …],
+//   mobile: false, platform: 'Windows', platformVersion: '19.0.0',
+//   formFactors: ['Desktop'], model: '' }
+```
+
+- `ready`가 이행되기 전에는 `null`입니다. Client Hints가 없는 브라우저와 HTTP 페이지에서는 이행된 뒤에도 `null`입니다. `userAgent`에 다른 문자열을 지정해 둔 동안에도 `null`입니다.
+- 접근할 때마다 동결된 스냅샷을 반환합니다. 브라우저가 보내지 않은 값은 문자열이면 `''`, 목록이면 `[]`, `mobile`이면 `false`입니다.
+- 타입이 표준과 다른 값은 표준 타입으로 변환합니다. 쓸 수 없는 값은 보내지 않은 것으로 처리합니다.
+- Windows에서 `platformVersion`은 Windows 버전이 아닙니다. Windows 버전은 `os.version`으로 확인합니다.
+- Android의 데스크톱 사이트에서는 브라우저가 페이지에 데스크톱 값을 보냅니다. 이때도 `highEntropyValues`는 `SharedWorker`로 확인한 원래 값입니다. `SharedWorker`가 없으면 `platform`은 `'Linux'`, `platformVersion`과 `model`은 `''`입니다.
 
 `Promise`가 없는 엔진(IE 9–11 등)에서 `ready`는 `then`, `catch`, `finally`만 있는 객체이며, 콜백을 바로 실행합니다. `whenReady(callback)`는 모든 엔진에서 같은 방식으로 사용합니다.
 
@@ -226,9 +246,9 @@ PlatformKit.gpu.architecture // 'metal-3'
 
 | 기능 | 지원 브라우저 | 미지원 시 |
 | --- | --- | --- |
-| Client Hints | Chrome 90, Edge 90, Opera 76 | UA 문자열만 사용 |
+| Client Hints | Chrome 90, Edge 90, Opera 76 | UA 문자열만 사용 · `highEntropyValues`는 `null` |
 | `Promise`(`ready`, `gpuReady`) | Chrome 32, Edge 12, Firefox 29, Safari 8 | `then`, `catch`, `finally`만 있는 객체 · 콜백 바로 실행 |
-| `SharedWorker`(Android '데스크톱 사이트'의 `os.version`, `device`) | Chrome 148, Samsung Internet 31, Firefox 33 | `''`, `tablet` |
+| `SharedWorker`(Android '데스크톱 사이트'의 `os.version`, `device`, `highEntropyValues`) | Chrome 148, Samsung Internet 31, Firefox 33 | `''`, `tablet`, 데스크톱 값 |
 | `display-mode` 미디어 쿼리(iOS 외 `standalone`) | Chrome 42, Edge 79, Firefox 47, Safari 13 | `false` |
 | WebGL(`gpu.vendor`, `gpu.renderer`) | Chrome 9, Firefox 4, Safari 5.1, IE 11 | `''` |
 | WebGPU(`gpu.architecture`, `gpu.device`, `gpu.description`) | Chrome 113, Edge 113, Safari 26, Firefox 141(Windows), 147(Apple Silicon macOS) | `''` |

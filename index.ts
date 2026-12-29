@@ -176,6 +176,21 @@ export interface PlatformKitInstance {
     get userAgent(): string;
 
     /**
+     * The User-Agent Client Hints the browser sent, or `null` where there are none.
+     *
+     * @remarks
+     * Filled once {@link PlatformKitInstance.ready} settles. Stays `null` in browsers without
+     * Client Hints, on pages served over plain HTTP, and while `userAgent` is overridden. Each
+     * read returns a frozen snapshot and asks the browser for nothing. A value of another type than
+     * the standard's is brought to it.
+     *
+     * `platformVersion` is not the Windows version: use {@link PlatformKitInstance.os} for that.
+     * With "Desktop site" on, Android's own values are read from a `SharedWorker`; where that is
+     * unavailable these are the replaced ones (`platform` `'Linux'`, an empty `model`).
+     */
+    get highEntropyValues(): HighEntropyValues | null;
+
+    /**
      * The detected operating system as a `{ name, version }` pair.
      *
      * @remarks
@@ -305,7 +320,6 @@ export interface PlatformKitInstance {
     compareVersion(lhs: string, rhs: string): -1 | 0 | 1;
 }
 
-type UserAgentDataBrand = | ModernUserAgentDataBrand | string | null | undefined;
 export type OS = 'unknown' | 'windows' | 'macos' | 'android' | 'ios' | 'linux';
 export type Browsers = 'unknown' | 'chrome' | 'safari' | 'edge' | 'firefox' | 'opera' | 'ie' | 'samsung';
 export type Engines = 'unknown' | 'edgeHtml' | 'arkWeb' | 'blink' | 'presto' | 'webKit' | 'trident' | 'netFront' | 'khtml' | 'tasman' | 'gecko';
@@ -313,29 +327,17 @@ export type Devices = 'unknown' | 'mobile' | 'tablet' | 'desktop';
 export type InAppBrowsers = 'kakaotalk' | 'line' | 'instagram' | 'facebook' | 'naver' | 'daum' | 'band' | 'wechat' | 'twitter' | 'tiktok' | 'threads' | 'linkedin' | 'snapchat' | 'google';
 type VersionResolver = undefined | string | ((value: string | undefined) => string);
 
-interface ModernUserAgentDataBrand {
-    brand: string;
-    version: string;
-}
-
-interface UserAgentDataValues {
-    brands?: UserAgentDataBrand[];
-    fullVersionList?: UserAgentDataBrand[];
-    platformVersion?: string | null | undefined;
-    platform?: string | null | undefined;
-    formFactors?: string[] | null | undefined;
-    model?: string | null | undefined;
-    mobile?: boolean;
+interface UnknownRecord {
+    [key: string]: unknown;
 }
 
 interface OriginalUserAgent {
     userAgent?: string;
-    platformVersion?: string;
-    model?: string;
+    hints?: unknown;
 }
 
 interface UserAgentData {
-    getHighEntropyValues?(hints: string[]): Promise<UserAgentDataValues>;
+    getHighEntropyValues?(hints: string[]): Promise<unknown>;
 }
 
 interface ParsedCache {
@@ -343,6 +345,48 @@ interface ParsedCache {
     os: NameVersionPair<OS>;
     browser: NameVersionPair<Browsers>;
     engine: NameVersionPair<Engines>;
+}
+
+/**
+ * A brand of the browser with its version, e.g. `{ brand: 'Chromium', version: '159.0.8154.59' }`.
+ */
+export interface HighEntropyBrand {
+    readonly brand: string;
+    readonly version: string;
+}
+
+/**
+ * A snapshot of the User-Agent Client Hints. What the browser did not send is `''`, `[]` or `false`.
+ */
+export interface HighEntropyValues {
+    /**
+     * The brands with their major version.
+     */
+    readonly brands: readonly HighEntropyBrand[];
+    /**
+     * The brands with their full version.
+     */
+    readonly fullVersionList: readonly HighEntropyBrand[];
+    /**
+     * Whether the device is a phone, by the browser. `false` on tablets.
+     */
+    readonly mobile: boolean;
+    /**
+     * The operating system, e.g. `'Windows'`, `'macOS'`, `'Android'`.
+     */
+    readonly platform: string;
+    /**
+     * The version of the operating system, e.g. `'16.0.0'`. On Windows a number of its own.
+     */
+    readonly platformVersion: string;
+    /**
+     * The form factors, e.g. `['Desktop']`.
+     */
+    readonly formFactors: readonly string[];
+    /**
+     * The device model, e.g. `'SM-S938N'`. `''` on desktops.
+     */
+    readonly model: string;
 }
 
 /**
@@ -573,6 +617,8 @@ const FOLDABLE_MODEL_PATTERNS: RegExp[] = [
     /\b(?:tecno a[de]10|a502zt)\b/i,
 ];
 
+const HIGH_ENTROPY_HINTS: string[] = ['brands', 'fullVersionList', 'mobile', 'platform', 'platformVersion', 'formFactors', 'model'];
+
 const HIGH_ENTROPY_BRAND_NAME_MAP: Record<string, string> = {
     'Google Chrome': 'Chrome',
     'Microsoft Edge': 'Edge',
@@ -590,6 +636,11 @@ let parsedFromHighEntropyValuesBrowserName: Browsers | undefined = undefined;
 let parsedFromHighEntropyValuesBrowserVersion: string | undefined = undefined;
 let parsedFromHighEntropyValuesEngineVersion: string | undefined = undefined;
 let parsedFromHighEntropyValuesDevice: Devices | null = null;
+let highEntropyValues: HighEntropyValues | null = null;
+// The shared worker's, which "Desktop site" does not replace.
+let originalHighEntropyValues: HighEntropyValues | null = null;
+let refinement: number = 0;
+let refined: boolean = false;
 let ready: Promise<void>;
 
 function resolveWindowsVersion(string: string | undefined): string {
@@ -881,12 +932,81 @@ function invalidateCache(): void {
     parsedFromHighEntropyValuesBrowserVersion = undefined;
     parsedFromHighEntropyValuesEngineVersion = undefined;
     parsedFromHighEntropyValuesDevice = null;
+    highEntropyValues = null;
+    originalHighEntropyValues = null;
+    refined = false;
 }
 
-function normalizeBrand(entry: UserAgentDataBrand): ModernUserAgentDataBrand {
-    if (entry === null || typeof entry === 'undefined') return {brand: '', version: ''};
-    if (typeof entry === 'string') return {brand: entry, version: ''};
-    return {brand: entry.brand, version: entry.version};
+function isRecord(value: unknown): value is UnknownRecord {
+    return typeof value === 'object' && value !== null;
+}
+
+function readHint(values: UnknownRecord, name: string): unknown {
+    try {
+        return values[name];
+    } catch (_: unknown) {
+        return undefined;
+    }
+}
+
+function shapeString(value: unknown): string {
+    return typeof value === 'string' ? value : '';
+}
+
+function shapeVersion(value: unknown): string {
+    return typeof value === 'number' && isFinite(value) ? String(value) : shapeString(value);
+}
+
+/**
+ * A single value counts as a list of one.
+ */
+function shapeList(value: unknown): unknown[] {
+    if (typeof value === 'undefined' || value === null) return [];
+
+    return Array.isArray(value) ? value : [value];
+}
+
+function shapeStrings(value: unknown): readonly string[] {
+    const entries: unknown[] = shapeList(value);
+    const strings: string[] = [];
+
+    for (let i: number = 0; i < entries.length; i++) {
+        const entry: string = shapeString(entries[i]);
+
+        if (entry !== '') strings.push(entry);
+    }
+
+    return Object.freeze(strings);
+}
+
+function shapeBrands(value: unknown): readonly HighEntropyBrand[] {
+    const entries: unknown[] = shapeList(value);
+    const brands: HighEntropyBrand[] = [];
+
+    for (let i: number = 0; i < entries.length; i++) {
+        const entry: unknown = entries[i];
+        const brand: string = shapeString(isRecord(entry) ? readHint(entry, 'brand') : entry);
+
+        if (brand !== '') brands.push(Object.freeze({brand: brand, version: isRecord(entry) ? shapeVersion(readHint(entry, 'version')) : ''}));
+    }
+
+    return Object.freeze(brands);
+}
+
+/**
+ * Brings the answer to the types of the standard's `UADataValues`: an extension may send others.
+ * What cannot be brought to them is left out.
+ */
+function shapeHighEntropyValues(values: UnknownRecord): HighEntropyValues {
+    return Object.freeze({
+        brands: shapeBrands(readHint(values, 'brands')),
+        fullVersionList: shapeBrands(readHint(values, 'fullVersionList')),
+        mobile: readHint(values, 'mobile') === true || /^(?:\?1|true)$/i.test(shapeString(readHint(values, 'mobile'))),
+        platform: shapeString(readHint(values, 'platform')),
+        platformVersion: shapeVersion(readHint(values, 'platformVersion')),
+        formFactors: shapeStrings(readHint(values, 'formFactors')),
+        model: shapeString(readHint(values, 'model')),
+    });
 }
 
 function resolvedThenable(): Promise<void> {
@@ -916,7 +1036,7 @@ function resolvedThenable(): Promise<void> {
  * shortened version (`14` where its UA says `14.0.1`), and an empty hint states nothing.
  */
 function resolveHintVersion(parsed: string, hint: string): string | undefined {
-    if (typeof hint !== 'string' || hint === '' || parsed.indexOf(hint + '.') === 0) return undefined;
+    if (hint === '' || parsed.indexOf(hint + '.') === 0) return undefined;
 
     return hint;
 }
@@ -925,22 +1045,28 @@ function parseFromHighEntropyValues(): Promise<void> {
     if (typeof USER_AGENT_DATA === 'undefined' || typeof USER_AGENT_DATA.getHighEntropyValues === 'undefined') return resolvedThenable();
 
     return USER_AGENT_DATA
-        .getHighEntropyValues(['brands', 'fullVersionList', 'mobile', 'platform', 'platformVersion', 'formFactors', 'model'])
-        .then(function (result: UserAgentDataValues): void {
+        .getHighEntropyValues(HIGH_ENTROPY_HINTS.slice())
+        .then(function (result: unknown): void {
             try {
-                const brands: UserAgentDataBrand[] = result.fullVersionList || result.brands || [];
-                const platformVersion: string | null | undefined = result.platformVersion;
-                const platform: string | null | undefined = result.platform;
+                if (!isRecord(result)) return;
+
+                const values: HighEntropyValues = shapeHighEntropyValues(result);
+                // A Chrome started with `--user-agent` sends an empty full list: its brands do not fit that UA.
+                const brands: readonly HighEntropyBrand[] = isRecord(readHint(result, 'fullVersionList')) ? values.fullVersionList : values.brands;
+                const platformVersion: string = values.platformVersion;
+                const platform: string = values.platform;
                 const parsed: ParsedCache = getParsedCache();
                 // In "Desktop site" the hints call Android `Linux` and the device a desktop. An Android laptop sends the same UA, but its hints say `Android`.
-                const desktopSite: boolean = ANDROID_DESKTOP_SITE && !/android/i.test(String(platform));
+                const desktopSite: boolean = ANDROID_DESKTOP_SITE && !/android/i.test(platform);
+
+                highEntropyValues = values;
+
                 let browserName: string = parsed.browser.name;
                 let prevBrandName: string | null = null;
 
                 for (let i: number = 0; i < brands.length; i++) {
-                    const brand: ModernUserAgentDataBrand = normalizeBrand(brands[i]);
-                    const brandVersion: string = brand.version;
-                    let brandName: string = brand.brand;
+                    const brandVersion: string = brands[i].version;
+                    let brandName: string = brands[i].brand;
 
                     if (/not.a.brand/i.test(brandName)) continue;
                     // Whale, Yandex and other browsers whose UA reads as Chrome add their own brand, with their own version number.
@@ -967,8 +1093,8 @@ function parseFromHighEntropyValues(): Promise<void> {
                     if (brandName === 'Chromium') parsedFromHighEntropyValuesEngineVersion = resolveHintVersion(parsed.engine.version, brandVersion);
                 }
 
-                if (typeof platformVersion === 'string' && !desktopSite) {
-                    if (/linux|chrom(?:e|ium) ?os/i.test(String(result.platform))) {
+                if (!desktopSite) {
+                    if (/linux|chrom(?:e|ium) ?os/i.test(platform)) {
                         // ChromeOS reports its own build number here, which is not a Linux version.
                         parsedFromHighEntropyValuesOSVersion = '';
                     } else if (parsed.os.name === 'windows') {
@@ -977,12 +1103,12 @@ function parseFromHighEntropyValues(): Promise<void> {
                         const windowsVersion: string = parsed.os.version === '10' ? resolveWindowsPlatformVersion(platformVersion) : '';
 
                         if (windowsVersion !== '') parsedFromHighEntropyValuesOSVersion = windowsVersion;
-                    } else {
+                    } else if (platformVersion !== '') {
                         parsedFromHighEntropyValuesOSVersion = resolveHintVersion(parsed.os.version, platformVersion);
                     }
                 }
 
-                if (typeof platform === 'string' && !desktopSite) {
+                if (!desktopSite) {
                     if (/android/i.test(platform)) parsedFromHighEntropyValuesOSName = 'android';
                     else if (/ios|iphone|ipad/i.test(platform)) parsedFromHighEntropyValuesOSName = 'ios';
                     else if (/windows|win32/i.test(platform)) parsedFromHighEntropyValuesOSName = 'windows';
@@ -990,11 +1116,9 @@ function parseFromHighEntropyValues(): Promise<void> {
                     else if (/linux|chrom(?:e|ium) ?os/i.test(platform)) parsedFromHighEntropyValuesOSName = 'linux';
                 }
 
-                const formFactors: string[] | null | undefined = result.formFactors;
-
-                if (typeof formFactors !== 'undefined' && formFactors !== null && typeof formFactors.length === 'number' && !desktopSite) {
-                    for (let i: number = 0; i < formFactors.length; i++) {
-                        const formFactor: string = String(formFactors[i]).toLowerCase();
+                if (!desktopSite) {
+                    for (let i: number = 0; i < values.formFactors.length; i++) {
+                        const formFactor: string = values.formFactors[i].toLowerCase();
 
                         if (formFactor === 'tablet') parsedFromHighEntropyValuesDevice = 'tablet';
                         else if (formFactor === 'mobile') parsedFromHighEntropyValuesDevice = 'mobile';
@@ -1003,8 +1127,8 @@ function parseFromHighEntropyValues(): Promise<void> {
                     }
                 }
 
-                if (parsedFromHighEntropyValuesDevice === null && result.mobile === true) parsedFromHighEntropyValuesDevice = 'mobile';
-                if (isFoldable(result.model)) parsedFromHighEntropyValuesDevice = 'mobile';
+                if (parsedFromHighEntropyValuesDevice === null && values.mobile) parsedFromHighEntropyValuesDevice = 'mobile';
+                if (isFoldable(values.model)) parsedFromHighEntropyValuesDevice = 'mobile';
             } catch (_: unknown) {
             } finally {
                 parsedCache = null;
@@ -1016,19 +1140,23 @@ function parseFromHighEntropyValues(): Promise<void> {
 }
 
 const ORIGINAL_USER_AGENT_TIMEOUT: number = 1000;
-const ORIGINAL_USER_AGENT_WORKER: string = 'onconnect=function(e){var n=navigator,d=n.userAgentData;function s(h){e.ports[0].postMessage({userAgent:n.userAgent,platformVersion:h&&h.platformVersion,model:h&&h.model});close()}if(d&&d.getHighEntropyValues)d.getHighEntropyValues(["platformVersion","model"]).then(s,function(){s()});else s()}';
+const ORIGINAL_USER_AGENT_WORKER: string = 'onconnect=function(e){var n=navigator,d=n.userAgentData;function s(h){e.ports[0].postMessage({userAgent:n.userAgent,hints:h});close()}if(d&&d.getHighEntropyValues)d.getHighEntropyValues(["' + HIGH_ENTROPY_HINTS.join('","') + '"]).then(s,function(){s()});else s()}';
 
 function mergeOriginalUserAgent(original: OriginalUserAgent | null | undefined): void {
     if (typeof original === 'undefined' || original === null || typeof original.userAgent !== 'string') return;
+
+    const values: HighEntropyValues | null = isRecord(original.hints) ? shapeHighEntropyValues(original.hints) : null;
+
+    if (values !== null) originalHighEntropyValues = values;
 
     const matched: RegExpExecArray | null = /android ([\d.]+)/i.exec(original.userAgent);
 
     if (matched === null) return;
 
-    parsedFromHighEntropyValuesOSVersion = original.platformVersion || matched[1];
+    parsedFromHighEntropyValuesOSVersion = (values !== null && values.platformVersion) || matched[1];
 
     // Firefox says `Mobile` on tablets too.
-    if (isFoldable(original.model) || (/\bmobile\b/i.test(original.userAgent) && !/firefox/i.test(original.userAgent))) parsedFromHighEntropyValuesDevice = 'mobile';
+    if ((values !== null && isFoldable(values.model)) || (/\bmobile\b/i.test(original.userAgent) && !/firefox/i.test(original.userAgent))) parsedFromHighEntropyValuesDevice = 'mobile';
 
     parsedCache = null;
 }
@@ -1074,11 +1202,13 @@ function lookupOriginalUserAgent(): Promise<void> {
 }
 
 function refine(): Promise<void> {
+    const id: number = ++refinement;
     const hints: Promise<void> = parseFromHighEntropyValues();
+    const answers: Promise<unknown> = ANDROID_DESKTOP_SITE && typeof Promise === 'function' ? Promise.all([hints, lookupOriginalUserAgent()]) : hints;
 
-    if (!ANDROID_DESKTOP_SITE || typeof Promise !== 'function') return hints;
-
-    return Promise.all([hints, lookupOriginalUserAgent()]).then(function (): void {
+    return answers.then(function (): void {
+        // An override and a `reset()` may have started another one since.
+        if (id === refinement) refined = true;
     });
 }
 
@@ -1286,14 +1416,22 @@ const PlatformKit: PlatformKitInstance = {
         });
     },
 
-    set userAgent(userAgent: string) {
-        if (currentUserAgent === userAgent) return;
+    // Browser:     Safari (macOS, Windows), every browser and web view on iOS
+    // Version:     Safari 5.1 (WebKit 534), iOS 5
+    // Bug:         In strict mode a setter whose parameter has the setter's own name is a `SyntaxError`, "Cannot declare a parameter named 'userAgent' in strict mode", so the whole bundle does not load.
+    // Rationale:   Its parser declares the name of a setter inside the setter's own scope; from WebKit 536 (Safari 6) on it no longer does. So the parameter has a name of its own. Run on Safari 5.1.7 (refused before, loads now) and 7.1.8 (loads both); iOS 5 is from the source only.
+    // Sources:     https://github.com/WebKit/WebKit/blob/safari-534.51-branch/Source/JavaScriptCore/parser/JSParser.cpp#L1588-L1597
+    //              https://github.com/WebKit/WebKit/blob/safari-536-branch/Source/JavaScriptCore/parser/Parser.cpp#L1205-L1229
+    //              https://github.com/apple-oss-distributions/JavaScriptCore/blob/JavaScriptCore-903/parser/JSParser.cpp#L1301-L1312
+    //              Own runs of 2026-12-25 on BrowserStack, not published
+    set userAgent(value: string) {
+        if (currentUserAgent === value) return;
 
-        currentUserAgent = userAgent;
+        currentUserAgent = value;
         invalidateCache();
 
         // Client Hints describe the real environment, so they are only merged back in when the real UA is active. Re-requesting them for a custom UA is pure waste.
-        ready = userAgent === USER_AGENT ? refine() : resolvedThenable();
+        ready = value === USER_AGENT ? refine() : resolvedThenable();
     },
 
     reset(): void {
@@ -1307,6 +1445,12 @@ const PlatformKit: PlatformKitInstance = {
 
     get userAgent(): string {
         return currentUserAgent;
+    },
+
+    get highEntropyValues(): HighEntropyValues | null {
+        if (currentUserAgent !== USER_AGENT || !refined) return null;
+
+        return originalHighEntropyValues !== null ? originalHighEntropyValues : highEntropyValues;
     },
 
     get os(): NameVersionPair<OS> {

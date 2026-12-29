@@ -26,7 +26,7 @@ function sharedWorker(sources, userAgent, hints, log) {
         log.push(url);
         this.port = {onmessage: null};
         const scope = {navigator: {userAgent}, close() { log.push('closed'); }};
-        if (hints) scope.navigator.userAgentData = {getHighEntropyValues: () => Promise.resolve(hints)};
+        if (hints) scope.navigator.userAgentData = {getHighEntropyValues: (names) => { log.push('asked ' + names.length); return Promise.resolve(hints); }};
         vm.createContext(scope);
         vm.runInContext(sources[url], scope);
         setTimeout(() => scope.onconnect({ports: [{postMessage: (data) => this.port.onmessage({data})}]}), 5);
@@ -118,13 +118,156 @@ const CASES = [
         const {kit, log} = load({ua: DESKTOP_SITE, globals: android, hints: DESKTOP_SITE_HINTS, original: {ua: ANDROID_PHONE, hints: {platformVersion: '16.0.0', model: 'Pixel 10'}}});
         report('desktop site before ready', read(kit), 'android, chrome 152.0.0.0, blink 152.0.0.0, tablet');
         await kit.ready;
-        report('one worker, closed and its URL revoked', log.join(', '), 'blob:0, revoked blob:0, closed');
+        report('one worker, closed and its URL revoked', log.join(', '), 'blob:0, asked 7, revoked blob:0, closed');
         kit.userAgent = DESKTOP_SITE_FIREFOX;
         await kit.ready;
         report('override', read(kit), 'linux, firefox 151.0, gecko 151.0, desktop');
         kit.reset();
         await kit.ready;
         report('reset', read(kit), 'android 16.0.0, chrome 152.0.7499.40, blink 152.0.7499.40, mobile');
+    }
+
+    // The hints themselves
+    {
+        const windows = {brands: brands(['Chromium', '152']), fullVersionList: CHROME, mobile: false, platform: 'Windows', platformVersion: '19.0.0', formFactors: ['Desktop'], model: ''};
+        const chrome = WINDOWS + ' Chrome/152.0.0.0 Safari/537.36';
+        const {kit} = load({ua: chrome, hints: windows});
+        report('hints before ready', String(kit.highEntropyValues), 'null');
+        await kit.ready;
+        const values = kit.highEntropyValues;
+        report('hints as sent', JSON.stringify(values), JSON.stringify(windows));
+        report('hints are one frozen snapshot', [values === kit.highEntropyValues, ...[values, values.brands, values.brands[0], values.fullVersionList, values.formFactors].map(Object.isFrozen)].join(), 'true,true,true,true,true,true');
+        report('the browser\'s own answer is not frozen', [windows, windows.brands, windows.brands[0], windows.formFactors].map(Object.isFrozen).join(), 'false,false,false,false');
+        kit.userAgent = MAC_WEBKIT;
+        report('hints under an override', String(kit.highEntropyValues), 'null');
+        await kit.ready;
+        report('hints under an override, ready', String(kit.highEntropyValues), 'null');
+        kit.reset();
+        report('hints after reset, before ready', String(kit.highEntropyValues), 'null');
+        await kit.ready;
+        report('hints after reset', kit.highEntropyValues.platformVersion, '19.0.0');
+        kit.userAgent = MAC_WEBKIT;
+        kit.userAgent = chrome;
+        await kit.ready;
+        report('hints after setting the real UA', kit.highEntropyValues.platformVersion, '19.0.0');
+
+        const late = load({ua: chrome, hints: windows}).kit;
+        late.userAgent = MAC_WEBKIT;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        report('an answer that comes under an override', String(late.highEntropyValues), 'null');
+
+        // What Chrome 94 sends: no `formFactors`, no `fullVersionList`.
+        const old = load({ua: chrome, hints: {brands: brands(['Chromium', '94']), mobile: false, platform: 'Windows', platformVersion: '10.0.0', model: ''}}).kit;
+        await old.ready;
+        report('hints that are missing', JSON.stringify([old.highEntropyValues.fullVersionList, old.highEntropyValues.formFactors, old.highEntropyValues.platformVersion]), '[[],[],"10.0.0"]');
+
+        // An extension that rewrites the hints may answer with any type: every value is brought to the standard's.
+        for (const [name, answer, shaped] of [
+            ['a single value for a list', {formFactors: 'Desktop', brands: {brand: 'Chromium', version: '152'}}, {formFactors: ['Desktop'], brands: [{brand: 'Chromium', version: '152'}]}],
+            ['names for brands', {brands: ['Chromium', '', null]}, {brands: [{brand: 'Chromium', version: ''}]}],
+            ['numbers for versions', {platformVersion: 19, brands: [{brand: 'Chromium', version: 152}]}, {platformVersion: '19', brands: [{brand: 'Chromium', version: '152'}]}],
+            ['entries of no use', {formFactors: ['Desktop', null, 1, {}, ''], brands: [null, 1, {}, {brand: null, version: '1'}, {brand: 'Chromium', version: null}]}, {formFactors: ['Desktop'], brands: [{brand: 'Chromium', version: ''}]}],
+            ['no lists', {formFactors: 1, brands: true, fullVersionList: CHROME}, {formFactors: [], brands: []}],
+            ['null', {formFactors: null, brands: null, model: null, mobile: null}, {formFactors: [], brands: [], model: '', mobile: false}],
+            ['objects for strings', {model: {}, brands: []}, {model: '', brands: []}],
+            ['the header\'s form of a boolean', {mobile: '?0'}, {mobile: false}],
+        ]) {
+            const odd = load({ua: chrome, hints: Object.assign({}, windows, answer)}).kit;
+            await odd.ready;
+            report('hints of another type: ' + name, JSON.stringify(odd.highEntropyValues), JSON.stringify(Object.assign({}, windows, shaped)));
+            report('values with ' + name, read(odd), 'windows 11, chrome 152.0.7499.40, blink 152.0.7499.40, desktop');
+        }
+
+        const phone = load({ua: ANDROID_PHONE, hints: {fullVersionList: {brand: 'Chromium', version: '152.0.7499.40'}, mobile: '?1', platform: 'Android', platformVersion: 16, formFactors: 'Mobile', model: 1}}).kit;
+        await phone.ready;
+        report('a phone\'s hints of other types', JSON.stringify(phone.highEntropyValues), JSON.stringify({brands: [], fullVersionList: [{brand: 'Chromium', version: '152.0.7499.40'}], mobile: true, platform: 'Android', platformVersion: '16', formFactors: ['Mobile'], model: ''}));
+        report('a phone\'s values', read(phone), 'android 16, chrome 152.0.7499.40, blink 152.0.7499.40, mobile');
+
+        const throwing = load({ua: chrome, hints: Object.defineProperty(Object.assign({}, windows), 'model', {get() { throw new Error('model'); }})}).kit;
+        await throwing.ready;
+        report('a value that throws when read', JSON.stringify(throwing.highEntropyValues) + ' ' + read(throwing), JSON.stringify(windows) + ' windows 11, chrome 152.0.7499.40, blink 152.0.7499.40, desktop');
+
+        const entry = load({ua: chrome, hints: Object.assign({}, windows, {brands: [{get brand() { throw new Error('brand'); }}].concat(windows.brands)})}).kit;
+        await entry.ready;
+        report('a brand that throws when read', JSON.stringify(entry.highEntropyValues) + ' ' + read(entry), JSON.stringify(windows) + ' windows 11, chrome 152.0.7499.40, blink 152.0.7499.40, desktop');
+
+        // Chrome started with `--user-agent`: its own brands, an empty full list, and the version of the UA given.
+        const replacedUA = load({ua: WINDOWS + ' Chrome/120.0.0.0 Safari/537.36', hints: {brands: brands(['Chromium', '159']), fullVersionList: [], mobile: false, platform: 'Windows', platformVersion: '', formFactors: [], model: ''}}).kit;
+        await replacedUA.ready;
+        report('an empty full list', read(replacedUA), 'windows 10, chrome 120.0.0.0, blink 120.0.0.0, desktop');
+
+        for (const answer of [null, undefined, 1, 'Windows']) {
+            const none = load({ua: chrome, navigator: {userAgentData: {getHighEntropyValues: () => Promise.resolve(answer)}}}).kit;
+            await none.ready;
+            report('an answer that is ' + answer, String(none.highEntropyValues) + ' ' + read(none), 'null windows 10, chrome 152.0.0.0, blink 152.0.0.0, desktop');
+        }
+
+        for (const [name, environment] of [
+            ['Safari', {ua: MAC_WEBKIT + ' Version/26.2 Safari/605.1.15'}],
+            ['a refused request', {ua: chrome, navigator: {userAgentData: {getHighEntropyValues: () => Promise.reject(new Error('NotAllowedError'))}}}],
+            ['userAgentData without the method', {ua: chrome, navigator: {userAgentData: {}}}],
+            ['no Promise', {ua: chrome, globals: {Promise: undefined}}],
+            ['desktop site, plain HTTP', {ua: DESKTOP_SITE, globals: android, original: {ua: ANDROID_PHONE}}],
+        ]) {
+            const none = load(environment).kit;
+            await new Promise((resolve) => none.whenReady(resolve));
+            report('no hints: ' + name, String(none.highEntropyValues), 'null');
+        }
+
+        // "Desktop site": the browser's own hints, whichever answer comes first.
+        const own = {brands: brands(['Chromium', '152']), fullVersionList: CHROME, mobile: true, platform: 'Android', platformVersion: '16.0.0', formFactors: ['Mobile'], model: 'Pixel 10'};
+        const site = {ua: DESKTOP_SITE, globals: android, original: {ua: ANDROID_PHONE, hints: own}};
+        for (const [name, wait] of [['page first', 0], ['worker first', 30]]) {
+            const phone = load(Object.assign({navigator: {userAgentData: {getHighEntropyValues: () => new Promise((resolve) => setTimeout(resolve, wait, DESKTOP_SITE_HINTS))}}}, site)).kit;
+            await new Promise((resolve) => setTimeout(resolve, 2));
+            report('desktop site hints before ready, ' + name, String(phone.highEntropyValues), 'null');
+            if (wait) {
+                await new Promise((resolve) => setTimeout(resolve, 12));
+                report('desktop site hints between the two answers', phone.os.version + ' ' + phone.highEntropyValues, '16.0.0 null');
+            }
+            await phone.ready;
+            report('desktop site hints, ' + name, JSON.stringify(phone.highEntropyValues), JSON.stringify(own));
+            report('desktop site values, ' + name, read(phone), 'android 16.0.0, chrome 152.0.7499.40, blink 152.0.7499.40, mobile');
+        }
+        // An Android laptop: the page's hints say `Android` themselves, but `ready` still waits for the worker.
+        const laptop = load({ua: DESKTOP_SITE, globals: {orientation: 0, SharedWorker: function () { this.port = {}; }}, hints: own}).kit;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        report('an Android laptop\'s hints before ready', String(laptop.highEntropyValues), 'null');
+        await laptop.ready;
+        report('an Android laptop\'s hints', laptop.highEntropyValues.model, 'Pixel 10');
+
+        // Overridden and set back while the first answers are still on their way: the values wait for the second, and for nothing else.
+        for (const [name, environment, delays] of [
+            ['Windows, the first answer first', {ua: chrome}, [10, 25]],
+            ['Windows, the first answer never', {ua: chrome}, [null, 10]],
+            ['desktop site, the first answer first', site, [10, 25]],
+            ['desktop site, the first answer never', site, [null, 10]],
+        ]) {
+            const answer = environment === site ? DESKTOP_SITE_HINTS : windows;
+            let asked = 0;
+            const getHighEntropyValues = () => new Promise((resolve) => { const delay = delays[asked++]; if (delay !== null) setTimeout(resolve, delay, answer); });
+            const twice = load(Object.assign({navigator: {userAgentData: {getHighEntropyValues}}}, environment)).kit;
+            twice.userAgent = MAC_WEBKIT;
+            twice.reset();
+            await new Promise((resolve) => setTimeout(resolve, delays[0] === null ? 5 : 17));
+            report('reset before the answers: ' + name, String(twice.highEntropyValues), 'null');
+            await twice.ready;
+            report('reset before the answers, ready: ' + name, JSON.stringify(twice.highEntropyValues), JSON.stringify(environment === site ? own : windows));
+        }
+
+        // A page may put a function of its own in place of the browser's.
+        const greedy = load({ua: chrome, navigator: {userAgentData: {getHighEntropyValues: (names) => { const answer = {}; while (names.length) { const name = names.shift(); answer[name] = windows[name]; } return Promise.resolve(answer); }}}}).kit;
+        await greedy.ready;
+        greedy.userAgent = MAC_WEBKIT;
+        greedy.reset();
+        await greedy.ready;
+        report('a function that empties the list it gets', JSON.stringify(greedy.highEntropyValues), JSON.stringify(windows));
+
+        for (const [name, globals] of [['no SharedWorker', android], ['silent SharedWorker', {orientation: 0, SharedWorker: function () { this.port = {}; }}]]) {
+            const replaced = load({ua: DESKTOP_SITE, globals, hints: DESKTOP_SITE_HINTS}).kit;
+            await replaced.ready;
+            report('desktop site hints, ' + name, [replaced.highEntropyValues.platform, replaced.highEntropyValues.platformVersion, replaced.highEntropyValues.model].join('|'), 'Linux||');
+        }
     }
 
     // Installed apps: every display mode of an app window, but not `fullscreen`, which a tab matches too.

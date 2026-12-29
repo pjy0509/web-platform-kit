@@ -26,6 +26,7 @@ npm install web-platform-kit
 | `PlatformKit.whenReady(callback)` | `void` | Callback form of `ready` |
 | `PlatformKit.userAgent` | `string` (get/set) | UA string in use · setting a string parses it |
 | `PlatformKit.reset()` | `void` | Restores the real UA and requests Client Hints again |
+| `PlatformKit.highEntropyValues` | `HighEntropyValues \| null` | Client Hints the browser sent (frozen snapshot) · `null` if none |
 | `PlatformKit.os` | `NameVersionPair<OS>` | Operating system |
 | `PlatformKit.browser` | `NameVersionPair<Browsers>` | Browser |
 | `PlatformKit.engine` | `NameVersionPair<Engines>` | Rendering engine |
@@ -46,6 +47,8 @@ npm install web-platform-kit
 | `Devices` | `'unknown' \| 'mobile' \| 'tablet' \| 'desktop'` |
 | `InAppBrowsers` | `'kakaotalk' \| 'line' \| 'instagram' \| 'facebook' \| 'naver' \| 'daum' \| 'band' \| 'wechat' \| 'twitter' \| 'tiktok' \| 'threads' \| 'linkedin' \| 'snapchat' \| 'google'` |
 | `NameVersionPair<T>` | `{ name: T, version: string }` · an unknown `version` is `''` |
+| `HighEntropyValues` | See [Client Hints](#client-hints) |
+| `HighEntropyBrand` | `{ brand: string, version: string }` |
 | `GPU` | See [GPU](#gpu) |
 
 ---
@@ -117,7 +120,7 @@ function isModernSafari(): boolean {
 }
 ```
 
-The exported types are `OS`, `Browsers`, `Engines`, `Devices`, `InAppBrowsers`, `NameVersionPair<T>`, `GPU` and `PlatformKitInstance` (the singleton).
+The exported types are `OS`, `Browsers`, `Engines`, `Devices`, `InAppBrowsers`, `NameVersionPair<T>`, `HighEntropyValues`, `HighEntropyBrand`, `GPU` and `PlatformKitInstance` (the singleton).
 
 ## Client Hints
 
@@ -132,6 +135,23 @@ Client Hints refine these values:
 - the device form factor
 
 Without Client Hints, Windows 11 reads `'10'`. The UA string of both Windows 10 and 11 is `Windows NT 10.0`. Every macOS from 11 on reads `'10.15.7'` in Safari and `'10.15'` in Firefox.
+
+`highEntropyValues` holds the hints the browser sent.
+
+```js
+await PlatformKit.ready
+PlatformKit.highEntropyValues
+// { brands: [{ brand: 'Chromium', version: '159' }, …],
+//   fullVersionList: [{ brand: 'Chromium', version: '159.0.8154.59' }, …],
+//   mobile: false, platform: 'Windows', platformVersion: '19.0.0',
+//   formFactors: ['Desktop'], model: '' }
+```
+
+- It is `null` until `ready` resolves, and stays `null` in browsers without Client Hints and on HTTP pages. It is also `null` while `userAgent` is set to another string.
+- Each access returns a frozen snapshot. What the browser did not send is `''` for a string, `[]` for a list, `false` for `mobile`.
+- A value whose type differs from the standard is converted to the standard type. An unusable value counts as not sent.
+- On Windows, `platformVersion` is not the Windows version. Use `os.version` for the Windows version.
+- In Android's "Desktop site", the browser sends the page a desktop's values. `highEntropyValues` still holds the original ones, read through a `SharedWorker`. Without `SharedWorker`, `platform` is `'Linux'`, and `platformVersion` and `model` are `''`.
 
 On engines without `Promise` (IE 9–11 and others), `ready` is an object with only `then`, `catch` and `finally`, which runs its callback at once. `whenReady(callback)` is used the same way on every engine.
 
@@ -226,9 +246,9 @@ Runs down to **IE 9**.
 
 | Feature | Browsers | Elsewhere |
 | --- | --- | --- |
-| Client Hints | Chrome 90, Edge 90, Opera 76 | UA string only |
+| Client Hints | Chrome 90, Edge 90, Opera 76 | UA string only · `highEntropyValues` is `null` |
 | `Promise` (`ready`, `gpuReady`) | Chrome 32, Edge 12, Firefox 29, Safari 8 | Object with only `then`, `catch`, `finally` · runs its callback at once |
-| `SharedWorker` (`os.version`, `device` in Android's "Desktop site") | Chrome 148, Samsung Internet 31, Firefox 33 | `''`, `tablet` |
+| `SharedWorker` (`os.version`, `device`, `highEntropyValues` in Android's "Desktop site") | Chrome 148, Samsung Internet 31, Firefox 33 | `''`, `tablet`, a desktop's values |
 | `display-mode` media query (`standalone` outside iOS) | Chrome 42, Edge 79, Firefox 47, Safari 13 | `false` |
 | WebGL (`gpu.vendor`, `gpu.renderer`) | Chrome 9, Firefox 4, Safari 5.1, IE 11 | `''` |
 | WebGPU (`gpu.architecture`, `gpu.device`, `gpu.description`) | Chrome 113, Edge 113, Safari 26, Firefox 141 (Windows), 147 (macOS on Apple silicon) | `''` |
