@@ -229,12 +229,18 @@ const CASES = [
             report('desktop site hints, ' + name, JSON.stringify(phone.highEntropyValues), JSON.stringify(own));
             report('desktop site values, ' + name, read(phone), 'android 16.0.0, chrome 152.0.7499.40, blink 152.0.7499.40, mobile');
         }
-        // An Android laptop: the page's hints say `Android` themselves, but `ready` still waits for the worker.
-        const laptop = load({ua: DESKTOP_SITE, globals: {orientation: 0, SharedWorker: function () { this.port = {}; }}, hints: own}).kit;
-        await new Promise((resolve) => setTimeout(resolve, 5));
-        report('an Android laptop\'s hints before ready', String(laptop.highEntropyValues), 'null');
-        await laptop.ready;
-        report('an Android laptop\'s hints', laptop.highEntropyValues.model, 'Pixel 10');
+        // An Android laptop: the page's hints are the real ones, so `ready` does not wait for a worker that never answers. With a value missing it does.
+        for (const [name, hints, waits] of [
+            ['all told', own, false],
+            ['no model', Object.assign({}, own, {model: ''}), true],
+            ['no version', Object.assign({}, own, {platformVersion: ''}), true],
+        ]) {
+            const laptop = load({ua: DESKTOP_SITE, globals: {orientation: 0, SharedWorker: function () { this.port = {}; }}, hints}).kit;
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            report('an Android laptop before the worker, ' + name, JSON.stringify(laptop.highEntropyValues), waits ? 'null' : JSON.stringify(hints));
+            await laptop.ready;
+            report('an Android laptop, ' + name, JSON.stringify(laptop.highEntropyValues), JSON.stringify(hints));
+        }
 
         // Overridden and set back while the first answers are still on their way: the values wait for the second, and for nothing else.
         for (const [name, environment, delays] of [

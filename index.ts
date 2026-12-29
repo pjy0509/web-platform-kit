@@ -1204,7 +1204,11 @@ function lookupOriginalUserAgent(): Promise<void> {
 function refine(): Promise<void> {
     const id: number = ++refinement;
     const hints: Promise<void> = parseFromHighEntropyValues();
-    const answers: Promise<unknown> = ANDROID_DESKTOP_SITE && typeof Promise === 'function' ? Promise.all([hints, lookupOriginalUserAgent()]) : hints;
+    const original: Promise<void> | null = ANDROID_DESKTOP_SITE ? lookupOriginalUserAgent() : null;
+    const answers: Promise<void> = original === null ? hints : hints.then(function (): Promise<void> | void {
+        // An Android laptop sends the same UA, but its own hints are the real ones already.
+        if (highEntropyValues === null || !/android/i.test(highEntropyValues.platform) || highEntropyValues.platformVersion === '' || highEntropyValues.model === '') return original;
+    });
 
     return answers.then(function (): void {
         // An override and a `reset()` may have started another one since.

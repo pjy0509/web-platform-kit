@@ -1,6 +1,6 @@
 {
   "name": "web-platform-kit",
-  "version": "0.0.9",
+  "version": "0.0.10",
   "description": "TypeScript user-agent and platform detection down to IE 9: OS (Windows, macOS, iOS, Android, Linux), browser, engine and device parsing refined with User-Agent Client Hints, in-app browser, WebView, PWA and Node detection, GPU info from WebGL and WebGPU, and version comparison.",
   "author": "Park Jungyoung <qkrwnss0509@gmail.com> (https://github.com/pjy0509)",
   "type": "module",
