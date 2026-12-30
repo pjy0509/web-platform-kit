@@ -9,7 +9,7 @@
 A TypeScript user-agent and platform detection library that runs down to IE 9.
 
 - Parses the OS, browser, engine and device form factor from the UA string, refined with User-Agent Client Hints on Chromium.
-- Detects the version of macOS and of Windows 10 and 11 from the system's fonts. With Client Hints, their version is used.
+- Detects the version of macOS and of Windows 8.1, 10 and 11 from the system's fonts. With Client Hints, their version is used.
 - Detects in-app browsers, WebViews, installed PWAs and Node.
 - Reads GPU details from WebGL and WebGPU.
 - Compares dotted version strings.
@@ -125,7 +125,7 @@ The exported types are `OS`, `Browsers`, `Engines`, `Devices`, `InAppBrowsers`, 
 
 ## Client Hints
 
-`ready` resolves once Chromium's User-Agent Client Hints have refined the values. Until then, the values are parsed from the UA string, and the version of macOS and of Windows 10 and 11 is detected from the system's fonts. On other browsers `ready` has already resolved, except in [Android's "Desktop site"](#notes), where it takes up to 1 second.
+`ready` resolves once Chromium's User-Agent Client Hints have refined the values. Until then, the values are parsed from the UA string, and the version of macOS and of Windows 8.1, 10 and 11 is detected from the system's fonts. On other browsers `ready` has already resolved, except in [Android's "Desktop site"](#notes), where it takes up to 1 second.
 
 Client Hints refine these values:
 
@@ -135,13 +135,13 @@ Client Hints refine these values:
 - the macOS and Android versions, in the form `'15.1.0'`, `'14.0.0'`
 - the device form factor
 
-Client Hints are not available in Safari, in Firefox and on HTTP pages. The UA string of macOS 11 and later is mostly that of macOS 10.15, and the UA string of Windows 11 is that of Windows 10. There, `os.version` is detected by measuring the system's fonts on a canvas.
+Client Hints are not available in Safari, in Firefox and on HTTP pages. The UA string of macOS 11 and later is mostly that of macOS 10.15, and the UA string of Windows 11 is that of Windows 10. Chrome 107–109 can send the UA string of Windows 10 on Windows 8.1 too. Web views of programs whose application manifest does not declare support for Windows 8.1 or later (Qt WebEngine, .NET, CEF) send the UA string of Windows 8 on Windows 8.1 and later too. There, `os.version` is detected by measuring the system's fonts on a canvas.
 
-- It is the major version only: `'11'`–`'15'`, `'26'` and `'27'` for macOS, `'10'` and `'11'` for Windows. On macOS 10.15 it is the version of the UA string.
+- It is the major version only: `'11'`–`'15'`, `'26'` and `'27'` for macOS, `'8.1'`, `'10'` and `'11'` for Windows. On macOS 10.15 and Windows 8 it is the version of the UA string.
 - The fonts are measured once, on the first access to `os.version` or `os.versionAmbiguous`. This can take nearly a second, depending on the environment. Nothing is measured at import.
-- Where it cannot be detected, it is the version of the UA string: `'10.15.7'` on macOS (`'10.15'` in Firefox), `'10'` on Windows. This applies to workers without a canvas, browsers that hide fonts, and frames with `display: none` in Firefox 103 and earlier.
+- Where it cannot be detected, it is the version of the UA string: `'10.15.7'` on macOS (`'10.15'` in Firefox), `'10'` or `'8'` on Windows. This applies to workers without a canvas, browsers that hide fonts, and frames with `display: none` in Firefox 103 and earlier. Where the UA string names Windows 8.1 or earlier, the hints name Windows 11 and the fonts cannot be measured, it is `'11'` after `ready`.
 - macOS 11.0–11.6.1 can be detected as 10.15.
-- In browsers with Client Hints, it changes to the version of the hints after `ready`. In Chrome 90–92 (macOS) and Chrome 90–94 (Windows), the fonts are used after `ready` too.
+- In browsers with Client Hints, it changes to the version of the hints after `ready`. In Chrome 90–92 (macOS), Chrome 90–94 (Windows), apps that send `10.16` as the macOS version, web views up to Chromium 111 that send the UA string of Windows 8, and browsers and web views that send Windows 8.1 or earlier in the UA string but Windows 11 in the hints, the fonts are used after `ready` too.
 
 `highEntropyValues` holds the hints the browser sent.
 
@@ -177,9 +177,10 @@ if (versionAmbiguous) {
 | `os.version` | `true` in |
 | --- | --- |
 | macOS `'10.15.7'`, `'10.15.6'`, `'10.15'`, `'10.16'`, `'10.16.0'` | Environments where the fonts do not tell |
-| Windows `'10'` | Environments where the fonts do not tell |
+| Windows `'10'`, `'11'` | Environments where the fonts do not tell |
+| Windows `'8'` | Environments where the fonts cannot be measured, except Firefox and IE 10 |
 | Android `'10'` | Chrome 110, Samsung Internet 24 and later, and web views of apps that target Android 17, before `ready` and on HTTP pages · Firefox 122 and later |
-| iOS `'18.6'`, `'18.7'` | Web views · Firefox 147 and later |
+| iOS `'18.6'`, `'18.7'` | UAs without `Version/`, except Facebook, Instagram and Threads · older DuckDuckGo versions on iPad |
 
 - `false` does not mean that `os.version` is exact. It is also `false` where macOS 11.0–11.6.1 is detected as 10.15, and where Firefox on iPad sends another version.
 - With `userAgent` set, `versionAmbiguous` is based on the string alone. It is `true` for the UA string of Windows 11.
@@ -252,7 +253,7 @@ PlatformKit.gpu.architecture // 'metal-3'
 ## Notes
 
 - UA strings can be spoofed. Use feature detection to check what a browser supports.
-- **iPadOS** Safari uses a macOS UA. On the real UA, macOS with `navigator.standalone` and `maxTouchPoints > 2` is detected as iPadOS (`os.name` is `ios`, `device` is `tablet`). `os.version` is Safari's `Version/` value, or `''` where the UA has none.
+- **iPadOS** Safari uses a macOS UA. On the real UA, macOS with `navigator.standalone` and `maxTouchPoints > 2` is detected as iPadOS (`os.name` is `ios`, `device` is `tablet`). `os.version` is the UA's `Version/` value (`Ddg/` in DuckDuckGo), or `''` where it has none.
 - **Android's "Desktop site"** changes the UA to a Linux one. On the real UA, Linux with `window.orientation` is detected as `android`.
   - `os.version` and `device` are read through a `SharedWorker` and are set once `ready` resolves.
   - Without `SharedWorker`, `os.version` is `''` and `device` is `tablet`.
@@ -281,7 +282,7 @@ Runs down to **IE 9**.
 | Client Hints | Chrome 90, Edge 90, Opera 76 | UA string and the system's fonts · `highEntropyValues` is `null` |
 | `Promise` (`ready`, `gpuReady`) | Chrome 32, Edge 12, Firefox 29, Safari 8 | Object with only `then`, `catch`, `finally` · runs its callback at once |
 | `SharedWorker` (`os.version`, `device`, `highEntropyValues` in Android's "Desktop site") | Chrome 148, Samsung Internet 31, Firefox 33 | `''`, `tablet`, a desktop's values |
-| `OffscreenCanvas` (`os.version` by fonts in a worker) | Chrome 69, Edge 79, Firefox 105, Safari 16.4 | Version of the UA string (`'10.15.7'`, `'10.15'`, `'10'`) |
+| `OffscreenCanvas` (`os.version` by fonts in a worker) | Chrome 69, Edge 79, Firefox 105, Safari 16.4 | Version of the UA string (`'10.15.7'`, `'10.15'`, `'10'`, `'8'`) |
 | `display-mode` media query (`standalone` outside iOS) | Chrome 42, Edge 79, Firefox 47, Safari 13 | `false` |
 | WebGL (`gpu.vendor`, `gpu.renderer`) | Chrome 9, Firefox 4, Safari 5.1, IE 11 | `''` |
 | WebGPU (`gpu.architecture`, `gpu.device`, `gpu.description`) | Chrome 113, Edge 113, Safari 26, Firefox 141 (Windows), 147 (macOS on Apple silicon) | `''` |

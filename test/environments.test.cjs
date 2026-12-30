@@ -316,16 +316,23 @@ const CASES = [
             '11': mac(64.86, 49.99, 42.7, 59.17, 54, 40.99, 45.14),
             '10.15': mac(64.86, 49.99, 42.7, 59.17, 54, 40.99, 40.47),
         };
-        const windows = (none, regular, semibold, bold) => (font) => font.indexOf('Sitka') < 0 ? none : /^600/.test(font) ? semibold : /^700/.test(font) ? bold : regular;
+        const windows = (none, regular, semibold, bold, historic) => (font) => font.indexOf('Segoe UI Historic') >= 0 ? historic || none : font.indexOf('Sitka') < 0 ? none : /^600/.test(font) ? semibold : /^700/.test(font) ? bold : regular;
         const variable = (width) => (font, text) => font.indexOf('Segoe UI Variable Text') < 0 ? width(font, text) : 1000;
-        const WINDOWS_10 = windows(879.8, 1057.3, 1162.7, 1162.7);
-        const WINDOWS_11 = windows(879.8, 1052.1, 1145.5, 1162.8);
+        const WINDOWS_7 = () => 879.7;
+        const WINDOWS_8_1 = windows(879.7, 1119.2, 1162.8, 1162.8);
+        const WINDOWS_10 = windows(879.8, 1057.3, 1162.7, 1162.7, 1046.3);
+        const WINDOWS_11 = windows(879.8, 1052.1, 1145.5, 1162.8, 1046.3);
         const SAFARI = MAC_WEBKIT + ' Version/17.4 Safari/605.1.15';
         const FIREFOX_MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:162.0) Gecko/20100101 Firefox/162.0';
         const FIREFOX_86 = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.16; rv:86.0) Gecko/20100101 Firefox/86.0';
         const FIREFOX = (version) => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:' + version + ') Gecko/20100101 Firefox/' + version;
         const CHROME_MAC = (version) => 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ' + BLINK + ' Chrome/' + version + ' Safari/537.36';
         const CHROME_WINDOWS = (version) => WINDOWS + ' Chrome/' + version + ' Safari/537.36';
+        // What Windows tells a program without a manifest on every later Windows.
+        const WINDOWS_8 = (rest) => 'Mozilla/5.0 (Windows NT 6.2; Win64; x64) ' + BLINK + ' ' + rest + ' Safari/537.36';
+        const QT_5 = WINDOWS_8('QtWebEngine/5.15.8 Chrome/87.0.4280.144');
+        const QT_6 = WINDOWS_8('QtWebEngine/6.7.3 Chrome/118.0.5993.220');
+        const WEB_BROWSER = 'Mozilla/5.0 (Windows NT 6.2; WOW64; Trident/7.0; rv:11.0) like Gecko';
         const chromium = (platform, platformVersion, version) => ({brands: brands(['Google Chrome', version], ['Chromium', version]), mobile: false, platform, platformVersion, formFactors: [], model: ''});
 
         // `count.canvases` says whether anything was measured.
@@ -338,7 +345,7 @@ const CASES = [
 
         for (const [name, width] of Object.entries(MACS)) {
             const version = name.split(' ')[0];
-            for (const [browser, ua, stated] of [['Safari', SAFARI, '10.15.7'], ['Firefox', FIREFOX_MAC, '10.15'], ['Chrome on http', CHROME_MAC('159.0.0.0'), '10.15.7']]) {
+            for (const [browser, ua, stated] of [['Safari', SAFARI, '10.15.7'], ['Firefox', FIREFOX_MAC, '10.15'], ['Chrome on http', CHROME_MAC('128.0.0.0'), '10.15.7']]) {
                 const {kit, count} = measured(width, {ua});
                 const first = told(kit.os);
                 await kit.ready;
@@ -350,7 +357,7 @@ const CASES = [
             ['Windows 11, Firefox', FIREFOX('162.0'), WINDOWS_11, '11,1'],
             ['Windows 10, Firefox', FIREFOX('162.0'), WINDOWS_10, '10,1'],
             ['Windows 11, Firefox 62', FIREFOX('62.0'), WINDOWS_11, '11,1'],
-            ['Windows 11, Firefox 61', FIREFOX('61.0'), variable(windows(879.8, 1057, 1162, 1162)), '11,1'],
+            ['Windows 11, Firefox 61', FIREFOX('61.0'), variable(windows(879.8, 1057, 1162, 1162, 1046.3)), '11,1'],
             ['Windows 10, Firefox 61', FIREFOX('61.0'), WINDOWS_10, '10,1'],
             ['Windows 10, Firefox 61, without Sitka Text', FIREFOX('61.0'), () => 879.8, '10?,1'],
             ['Windows 10 with Segoe UI Variable installed, Firefox 62', FIREFOX('62.0'), variable(WINDOWS_10), '10,1'],
@@ -359,9 +366,40 @@ const CASES = [
             ['Windows 11, Chrome on http', CHROME_WINDOWS('159.0.0.0'), WINDOWS_11, '11,1'],
             ['Windows 11, Chrome 49', CHROME_WINDOWS('49.0.2623.75'), WINDOWS_11, '11,1'],
             ['Edge 18', CHROME_WINDOWS('64.0.3282.140') + ' Edge/18.17763', WINDOWS_10, '10,0'],
+            ['EdgeHTML in a Store app, Windows 11', CHROME_WINDOWS('70.0.3538.102') + ' Edge/18.22000', WINDOWS_11, '11,0'],
+            ['EdgeHTML in a Store app, Server 2022', CHROME_WINDOWS('70.0.3538.102') + ' Edge/18.20348', WINDOWS_10, '10,0'],
+            ['EdgeHTML on an Xbox', CHROME_WINDOWS('70.0.3538.102').replace('x64)', 'x64; Xbox; Xbox One)') + ' Edge/18.22621', WINDOWS_11, ',0'],
+            ['Windows 8, Chrome 109', WINDOWS_8('Chrome/109.0.0.0'), () => 879.7, '8,1'],
+            ['Windows 8, IE 10', 'Mozilla/5.0 (compatible; MSIE 10.0; Windows NT 6.2; Win64; x64; Trident/6.0)', () => 960, '8,0'],
+            ['Windows 8, Firefox', 'Mozilla/5.0 (Windows NT 6.2; Win64; x64; rv:109.0) Gecko/20100101 Firefox/115.0', () => 879.7, '8,0'],
+            ['Windows 8, Qt 5', QT_5, () => 879.7, '8,1'],
+            ['Windows Server 2012, IE 11', WEB_BROWSER, () => 960, '8,1'],
+            ['Windows 8.1, Qt 5', QT_5, WINDOWS_8_1, '8.1,1'],
+            ['Windows 10, Qt 5', QT_5, WINDOWS_10, '10,1'],
+            ['Windows 11, Qt 5', QT_5, WINDOWS_11, '11,1'],
+            ['Windows 10, Qt 6', QT_6, WINDOWS_10, '10,1'],
+            ['Windows 11, Qt 6', QT_6, WINDOWS_11, '11,1'],
+            ['Windows 8.1, .NET', WEB_BROWSER, windows(960, 1118, 1161, 1161), '8.1,1'],
+            ['Windows 10, .NET', WEB_BROWSER, windows(960, 1118, 1161, 1161, 1046), '10,1'],
+            ['Windows 11, .NET', WEB_BROWSER, WINDOWS_11, '11,1'],
+            ['Windows 10, Qt 6.5', WINDOWS_8('QtWebEngine/6.5.3 Chrome/108.0.5359.220'), WINDOWS_10, '10,1'],
+            ['Windows 10, Qt 6.6', WINDOWS_8('QtWebEngine/6.6.1 Chrome/112.0.5615.213'), WINDOWS_10, '10,1'],
+            ['Windows 8.1, CEF 109', WINDOWS_8('Chrome/109.0.5414.120'), WINDOWS_8_1, '8.1,1'],
+            ['Windows 10, CEF 109', WINDOWS_8('Chrome/109.0.5414.120'), WINDOWS_10, '10,1'],
+            ['Windows 10, CEF 110', WINDOWS_8('Chrome/110.0.5481.178'), WINDOWS_10, '10,1'],
+            ['Windows 8.1, Qt WebKit', 'Mozilla/5.0 (Windows NT 6.2; Win64; x64) AppleWebKit/538.1 (KHTML, like Gecko) Google Earth Pro/7.3.3.7721 (64-bit) Safari/538.1', WINDOWS_8_1, '8.1,1'],
+            ['Windows 11, CEF without a manifest', WINDOWS_8('Chrome/87.0.4280.141'), WINDOWS_11, '11,1'],
+            ['a UA of Windows 8 with a noise on every width', QT_5, () => 900 + Math.random(), '8?,1'],
             ['Windows without Sitka Text', FIREFOX('162.0'), () => 879.8, '10?,1'],
             ['Windows with a noise on every width', FIREFOX('162.0'), () => 900 + Math.random(), '10?,1'],
             ['Windows with widths that are no number', FIREFOX('162.0'), () => NaN, '10?,1'],
+            // Chromium 107 to 109 can say Windows 10 on 8.1. Of the others whose UA says 10, none is taken for 8.1.
+            ['Windows 8.1, Chrome 107', CHROME_WINDOWS('107.0.0.0'), WINDOWS_8_1, '8.1,1'],
+            ['Chrome 106 without Segoe UI Historic', CHROME_WINDOWS('106.0.0.0'), WINDOWS_8_1, '10,1'],
+            ['Windows 8.1, Chrome 109', CHROME_WINDOWS('109.0.0.0'), WINDOWS_8_1, '8.1,1'],
+            ['Windows 10, Chrome 109', CHROME_WINDOWS('109.0.0.0'), WINDOWS_10, '10,1'],
+            ['Chrome 110 without Segoe UI Historic', CHROME_WINDOWS('110.0.0.0'), WINDOWS_8_1, '10,1'],
+            ['Firefox without Segoe UI Historic', FIREFOX('108.0'), WINDOWS_8_1, '10,1'],
             ['Windows 8.1', 'Mozilla/5.0 (Windows NT 6.3; Win64; x64; rv:109.0) Gecko/20100101 Firefox/115.0', WINDOWS_10, '8.1,0'],
             ['macOS that hides every font', FIREFOX_MAC, () => 31.77, '10.15?,1'],
             ['macOS with a noise on every width', SAFARI, () => 45 + Math.random(), '10.15.7?,1'],
@@ -373,7 +411,13 @@ const CASES = [
             ['macOS 11, Chrome 80', CHROME_MAC('80.0.3987.132').replace('10_15_7', '10_16_0'), MACS['11'], '11,1'],
             ['macOS 11, Chrome 89', CHROME_MAC('89.0.4389.90').replace('10_15_7', '11_6_2'), MACS['12'], '11.6.2,0'],
             ['a 10.16 the fonts do not tell', FIREFOX_86, () => 31.77, '10.16?,1'],
-            ['a 10.16 with the fonts of 10.15', FIREFOX_86, MACS['10.15'], '10.16?,1'],
+            // Only macOS 11 and later call themselves 10.16.
+            ['a 10.16 with the fonts of 10.15, Firefox 86', FIREFOX_86, MACS['10.15'], '11,1'],
+            ['a 10.16 with the fonts of 10.15, Chrome 85', CHROME_MAC('85.0.4183.121').replace('10_15_7', '10_16_0'), MACS['10.15'], '11,1'],
+            ['a 10.16 with the fonts of 12', FIREFOX_86, MACS['12'], '12,1'],
+            // Chrome 129 and later do not start on 10.15.
+            ['Chrome 129 with the fonts of 10.15', CHROME_MAC('129.0.0.0'), MACS['10.15'], '11,1'],
+            ['Chrome 159, fonts that do not tell', CHROME_MAC('159.0.0.0'), () => 31.77, '10.15.7?,1'],
             ['macOS 10.14', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.14; rv:115.0) Gecko/20100101 Firefox/115.0', MACS['10.15'], '10.14,0'],
             ['Linux', 'Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0', () => 1, ',0'],
         ]) {
@@ -391,17 +435,69 @@ const CASES = [
             ['Chrome 95, Windows 11', CHROME_WINDOWS('95.0.4638.54'), chromium('Windows', '14.0.0', '95'), WINDOWS_10, '10,11,1,0'],
             ['Chrome 94, Windows 11', CHROME_WINDOWS('94.0.4606.81'), chromium('Windows', '10.0.0', '94'), WINDOWS_11, '11,11,1,1'],
             ['Chrome 94, Windows 10', CHROME_WINDOWS('94.0.4606.81'), chromium('Windows', '10.0.0', '94'), WINDOWS_10, '10,10,1,1'],
-            ['Chrome 109, Windows 7', CHROME_WINDOWS('109.0.0.0'), chromium('Windows', '0.1.0', '109'), WINDOWS_10, '10,7,1,0'],
+            ['Chrome 109, Windows 7', CHROME_WINDOWS('109.0.0.0'), chromium('Windows', '0.1.0', '109'), WINDOWS_7, '10?,7,1,0'],
+            ['Chrome 109, Windows 8.1', CHROME_WINDOWS('109.0.0.0'), chromium('Windows', '0.3.0', '109'), WINDOWS_8_1, '8.1,8.1,1,0'],
             ['no version in the hints', CHROME_MAC('159.0.0.0'), chromium('macOS', '', '159'), MACS['26'], '26,26,1,1'],
             ['hints that tell, fonts that do not', CHROME_MAC('159.0.0.0'), chromium('macOS', '26.3.0', '159'), () => 31.77, '10.15.7?,26.3.0,1,0'],
             ['neither tells', CHROME_MAC('159.0.0.0'), chromium('macOS', '', '159'), () => 31.77, '10.15.7?,10.15.7?,1,1'],
             ['Chrome 92, fonts that do not tell', CHROME_MAC('92.0.4515.159'), chromium('macOS', '10_15_7', '92'), () => 31.77, '10.15.7?,10.15.7?,1,1'],
             ['Chrome 94, fonts that do not tell', CHROME_WINDOWS('94.0.4606.81'), chromium('Windows', '10.0.0', '94'), () => 879.8, '10?,10?,1,1'],
             ['Chrome 95, Windows 10, fonts that do not tell', CHROME_WINDOWS('95.0.4638.54'), chromium('Windows', '10.0.0', '95'), () => 879.8, '10?,10,1,0'],
-            ['a hint of 10.16', CHROME_MAC('159.0.0.0'), chromium('macOS', '10.16.0', '159'), MACS['26'], '26,10.16.0?,1,0'],
+            ['Chrome 129, macOS 11.6.1', CHROME_MAC('129.0.0.0'), chromium('macOS', '11.6.1', '129'), MACS['10.15'], '11,11.6.1,1,0'],
+            ['a hint of 10.16, macOS 12', CHROME_MAC('109.0.0.0'), chromium('macOS', '10.16.0', '109'), MACS['12'], '12,12,1,1'],
+            ['a hint of 10.16 with the fonts of 10.15', CHROME_MAC('109.0.0.0'), chromium('macOS', '10.16.0', '109'), MACS['10.15'], '10.15.7,11,1,1'],
+            ['a hint of 10.16, fonts that do not tell', CHROME_MAC('109.0.0.0'), chromium('macOS', '10.16.0', '109'), () => 31.77, '10.15.7?,10.16.0?,1,1'],
             ['an app\'s own UA with the hints of Chromium 140', WINDOWS.split(' AppleWebKit')[0] + ' MyApp/1.0', chromium('Windows', '10.0.0', '140'), () => 879.8, '10?,10,1,0'],
             ['an older UA of macOS with the hints of Chromium 140', CHROME_MAC('83.0.4103.122'), chromium('macOS', '10.15.7', '140'), () => 31.77, '10.15.7?,10.15.7,1,0'],
-            ['a Windows hint that maps to no version', CHROME_WINDOWS('159.0.0.0'), chromium('Windows', '12.0.0', '159'), WINDOWS_11, '11,10?,1,0'],
+            ['Windows Server 2022', CHROME_WINDOWS('159.0.0.0'), chromium('Windows', '12.0.0', '159'), WINDOWS_10, '10,10,1,0'],
+            ['Windows Server 2022, fonts that do not tell', CHROME_WINDOWS('159.0.0.0'), chromium('Windows', '12.0.0', '159'), () => 879.8, '10?,10,1,0'],
+            ['a Windows hint that maps to no version', CHROME_WINDOWS('111.0.0.0'), chromium('Windows', '0.0.0', '111'), WINDOWS_11, '11,11,1,1'],
+            // Windows 8, and programs without a manifest that say so
+            ['Chrome 109, Windows 8', CHROME_WINDOWS('109.0.0.0'), chromium('Windows', '0.2.0', '109'), () => 879.7, '10?,8,1,1'],
+            ['Chrome 106, Windows 8', WINDOWS_8('Chrome/106.0.0.0'), chromium('Windows', '0.2.0', '106'), () => 879.7, '8,8,1,1'],
+            ['Chrome 94, Windows 8', WINDOWS_8('Chrome/94.0.4606.81'), chromium('Windows', '6.2.0', '94'), () => 879.7, '8,8,1,1'],
+            // A UA that names an older Windows than a hint of 11: the fonts decide. A hint of 10 is right.
+            ['Qt 6.7, Windows 11', QT_6, chromium('Windows', '15.0.0', '118'), WINDOWS_11, '11,11,1,1'],
+            ['Qt 6.7, Windows 10', QT_6, chromium('Windows', '10.0.0', '118'), WINDOWS_10, '10,10,1,0'],
+            ['Qt 6.7, Windows 10, fonts that are hidden', QT_6, chromium('Windows', '10.0.0', '118'), () => 879.8, '8,10,1,0'],
+            ['Qt 6.7, Windows 11, fonts that are hidden', QT_6, chromium('Windows', '15.0.0', '118'), () => 879.8, '8,8,1,1'],
+            ['Qt 6.7, Windows 11, fonts that do not tell', QT_6, chromium('Windows', '15.0.0', '118'), () => 900 + Math.random(), '8?,11?,1,1'],
+            ['an app that names Windows by its build', CHROME_WINDOWS('140.0.0.0').replace('NT 10.0', 'NT 10.0.22631'), chromium('Windows', '14.0.0', '140'), () => 879.8, '10.0.22631,11,0,0'],
+            ['an app that names no version of Windows', 'MyApp (Win32) ' + BLINK + ' Chrome/140.0.0.0 Safari/537.36', chromium('Windows', '14.0.0', '140'), () => 879.8, ',11,0,0'],
+            ['Supermium as Windows 7, Windows 7', WINDOWS_8('Chrome/132.0.6834.223').replace('6.2', '6.1'), chromium('Windows', '15.0.0', '132'), WINDOWS_7, '7,7,1,1'],
+            ['Supermium as XP, Windows 7', WINDOWS_8('Chrome/144.0.0.0').replace('6.2', '5.1'), chromium('Windows', '19.0.0', '144'), WINDOWS_7, 'XP,XP,1,1'],
+            ['Supermium as Windows 7, Windows 8.1', WINDOWS_8('Chrome/144.0.0.0').replace('6.2', '6.1'), chromium('Windows', '19.0.0', '144'), WINDOWS_8_1, '7,8.1,1,1'],
+            ['Supermium as Windows 8.1, Windows 8.1', WINDOWS_8('Chrome/144.0.0.0').replace('6.2', '6.3'), chromium('Windows', '19.0.0', '144'), WINDOWS_8_1, '8.1,8.1,1,1'],
+            ['Supermium as Windows 7, Windows 10', WINDOWS_8('Chrome/144.0.0.0').replace('6.2', '6.1'), chromium('Windows', '19.0.0', '144'), WINDOWS_10, '7,10,1,1'],
+            ['Supermium with its own UA, Windows 7', CHROME_WINDOWS('144.0.0.0'), chromium('Windows', '19.0.0', '144'), WINDOWS_7, '10?,11,1,0'],
+            ['Qt 6.5, Windows 11', WINDOWS_8('QtWebEngine/6.5.3 Chrome/108.0.5359.220'), chromium('Windows', '0.2.0', '108'), WINDOWS_11, '11,11,1,1'],
+            ['CEF, Windows 11', WINDOWS_8('Chrome/106.0.5249.119'), chromium('Windows', '', '106'), WINDOWS_11, '11,11,1,1'],
+            ['an app that names Windows 7', WINDOWS_8('Chrome/140.0.0.0').replace('6.2', '6.1'), chromium('Windows', '19.0.0', '140'), WINDOWS_11, '7,11,1,1'],
+            ['an app without a manifest that names Windows 7, Windows 11', WINDOWS_8('Chrome/108.0.5359.215').replace('6.2', '6.1'), chromium('Windows', '0.2.0', '108'), WINDOWS_11, '7,11,1,1'],
+            ['an app that names Windows 7, Windows 8.1', WINDOWS_8('Chrome/108.0.5359.215').replace('6.2', '6.1'), chromium('Windows', '0.3.0', '108'), WINDOWS_8_1, '7,8.1,0,0'],
+            ['Chrome 94, Windows 7', WINDOWS_8('Chrome/94.0.4606.81').replace('6.2', '6.1'), chromium('Windows', '6.1.0', '94'), () => 879.7, '7,7,0,0'],
+            ['Chrome 94, Windows 8.1', WINDOWS_8('Chrome/94.0.4606.81').replace('6.2', '6.3'), chromium('Windows', '6.3.0', '94'), WINDOWS_8_1, '8.1,8.1,0,0'],
+            ['Playwright as XP', WINDOWS_8('Chrome/49.0.2623.112').replace('6.2', '5.1'), chromium('Windows', '5.1', '140'), WINDOWS_10, 'XP,XP,0,0'],
+            ['Playwright as Windows 10', CHROME_WINDOWS('140.0.0.0'), chromium('Windows', '10.0', '140'), WINDOWS_10, '10,10,1,0'],
+            ['Windows 10 1803', CHROME_WINDOWS('140.0.0.0'), chromium('Windows', '6.0.0', '140'), WINDOWS_10, '10,10,1,0'],
+            ['hints that name no system', CHROME_WINDOWS('140.0.0.0'), chromium('', '', '140'), WINDOWS_11, '11,11,1,1'],
+            ['Chrome 106, Windows 7', WINDOWS_8('Chrome/106.0.0.0').replace('6.2', '6.1'), chromium('Windows', '0.1.0', '106'), () => 879.7, '7,7,0,0'],
+            // A UA that names another system than the hints
+            ['a UA of macOS on Windows', CHROME_MAC('140.0.0.0'), chromium('Windows', '19.0.0', '140'), () => 31.77, '10.15.7?,11,1,0'],
+            ['a UA of macOS on Windows, hints without a version', CHROME_MAC('140.0.0.0'), chromium('Windows', '', '140'), () => 31.77, '10.15.7?,,1,0'],
+            ['an app\'s own UA on Windows', 'MyApp/1.0', chromium('Windows', '10.0.0', '140'), WINDOWS_10, ',10,0,0'],
+            ['an app\'s own UA, Qt 6.5 on Windows 11', 'MyApp/1.0', chromium('Windows', '0.2.0', '108'), WINDOWS_11, ',11,1,1'],
+            // The fonts of the UA's system are not taken for those of the hints'.
+            ['a UA of macOS on Windows 11, Chromium 94', CHROME_MAC('94.0.4606.81'), chromium('Windows', '10.0.0', '94'), WINDOWS_11, '10.15.7?,11,2,1'],
+            ['a UA of Android 8.1 on Windows 11', 'Mozilla/5.0 (Linux; Android 8.1; Pixel 2) ' + BLINK + ' Chrome/140.0.0.0 Mobile Safari/537.36', chromium('Windows', '19.0.0', '140'), () => 879.8, '8.1,11,0,0'],
+            ['a UA of macOS on Windows 8, Chromium 109', CHROME_MAC('109.0.0.0'), chromium('Windows', '0.2.0', '109'), () => 879.7, '10.15.7?,8,2,1'],
+            ['a UA of macOS on Windows 8.1, Chromium 94', CHROME_MAC('94.0.4606.81'), chromium('Windows', '6.3.0', '94'), WINDOWS_8_1, '10.15.7?,8.1,1,0'],
+            ['a UA of Windows on macOS 12, a hint of 10.16', CHROME_WINDOWS('109.0.0.0'), chromium('macOS', '10.16.0', '109'), MACS['12'], '10?,12,2,1'],
+            ['a UA of Windows on macOS', CHROME_WINDOWS('140.0.0.0'), chromium('macOS', '26.3.0', '140'), () => 879.8, '10?,26.3.0,1,0'],
+            ['a UA of Windows on macOS, hints without a version', CHROME_WINDOWS('140.0.0.0'), chromium('macOS', '', '140'), () => 879.8, '10?,,1,0'],
+            ['a UA of Windows on Android', CHROME_WINDOWS('140.0.0.0'), chromium('Android', '14', '140'), () => 879.8, '10?,14,1,0'],
+            ['a UA of macOS on Android 10', CHROME_MAC('140.0.0.0'), chromium('Android', '10', '140'), () => 31.77, '10.15.7?,10,1,0'],
+            ['a UA of macOS on Linux', CHROME_MAC('140.0.0.0'), chromium('Linux', '6.8.0', '140'), () => 31.77, '10.15.7?,,1,0'],
         ]) {
             const {kit, count} = measured(width, {ua, hints});
             const early = kit.os;
@@ -434,6 +530,8 @@ const CASES = [
             report('a set UA is not measured', [told(kit.os), count.canvases].join(), '10.15?,1');
             kit.userAgent = FIREFOX('162.0');
             report('a set UA of Windows is not measured', [told(kit.os), count.canvases].join(), '10?,1');
+            kit.userAgent = QT_5;
+            report('a set UA of Windows 8 is not measured', [told(kit.os), count.canvases].join(), '8?,1');
             kit.reset();
             report('not measured again after reset', [kit.os.version, count.canvases].join(), '26,1');
         }
@@ -457,6 +555,7 @@ const CASES = [
         for (const [name, environment, before, after] of [
             ['Chrome', {ua: ANDROID_PHONE, hints: hinted('16.0.0')}, '10?', '16.0.0'],
             ['Chrome on a real 10', {ua: ANDROID_PHONE, hints: hinted('10.0.0')}, '10?', '10.0.0'],
+            ['a web view, a shorter hint', {ua: ANDROID_PHONE.replace('Android 10; K)', 'Android 14.0.1; SM-S918N; wv)'), hints: hinted('14')}, '14.0.1', '14.0.1'],
             ['a web view on a real 10', {ua: ANDROID_PHONE.replace('; K)', '; K; wv)'), hints: hinted('10')}, '10?', '10'],
             ['Chrome, hints without a version', {ua: ANDROID_PHONE, hints: hinted('')}, '10?', '10?'],
             ['Chrome on http', {ua: ANDROID_PHONE}, '10?', '10?'],
@@ -474,6 +573,14 @@ const CASES = [
 
         for (const [name, environment, expected] of [
             ['an iPad', {ua: MAC_WEBKIT + ' Version/26.2 Safari/605.1.15', navigator: {standalone: false, maxTouchPoints: 5}}, '26.2,0'],
+            ['Brave on an iPad', {ua: MAC_WEBKIT + ' Brave/1 Version/26.5.2 Safari/605.1.15', navigator: {standalone: false, maxTouchPoints: 5}}, '26.5.2,0'],
+            ['Brave on an iPad with 18.7', {ua: MAC_WEBKIT + ' Brave/1 Version/18.7 Safari/605.1.15', navigator: {standalone: false, maxTouchPoints: 5}}, '18.7,0'],
+            ['Chrome\'s constant on an iPad', {ua: MAC_WEBKIT + ' CriOS/159 Version/11.1.1 Safari/605.1.15', navigator: {standalone: false, maxTouchPoints: 5}}, ',0'],
+            ['DuckDuckGo on an iPad with 17.7', {ua: MAC_WEBKIT + ' Version/18.3 Safari/605.1.15 Ddg/17.7', navigator: {standalone: false, maxTouchPoints: 5}}, '17.7,0'],
+            ['an older DuckDuckGo on an iPad with 18.7 or 26', {ua: MAC_WEBKIT + ' Version/18.3 Safari/605.1.15 Ddg/18.7', navigator: {standalone: false, maxTouchPoints: 5}}, '18.7?,0'],
+            ['DuckDuckGo on an iPad with 26', {ua: MAC_WEBKIT + ' Version/26.4 Safari/605.1.15 Ddg/26.4', navigator: {standalone: false, maxTouchPoints: 5}}, '26.4,0'],
+            ['DuckDuckGo on an iPad with 26, built with an older SDK', {ua: MAC_WEBKIT + ' Version/18.3 Safari/605.1.15 Ddg/19.0', navigator: {standalone: false, maxTouchPoints: 5}}, '26,0'],
+            ['DuckDuckGo on a Mac', {ua: MAC_WEBKIT + ' Version/17.4 Safari/605.1.15 Ddg/17.4'}, '26,1'],
             ['a worker, by OffscreenCanvas', {ua: SAFARI, globals: {document: undefined, OffscreenCanvas: function () { this.getContext = () => ({measureText(text) { return {width: MACS['15'](this.font, text)}; }}); }}}, '15,0'],
             ['a worker without a canvas', {ua: SAFARI, globals: {document: undefined}}, '10.15.7?,0'],
             ['a canvas without a context', {ua: SAFARI, globals: {document: {createElement: () => ({getContext: () => null})}}}, '10.15.7?,0'],
@@ -481,10 +588,43 @@ const CASES = [
             ['a `getContext` that throws', {ua: SAFARI, globals: {document: {createElement: () => ({getContext: () => { throw new Error('getContext'); }})}}}, '10.15.7?,0'],
             ['a font that throws', {ua: FIREFOX_MAC, globals: {document: {createElement: () => ({getContext: () => Object.defineProperty({measureText: () => ({width: 1})}, 'font', {set() { throw new Error('font'); }})})}}}, '10.15?,0'],
             ['Windows without a canvas', {ua: FIREFOX('162.0'), globals: {document: undefined}}, '10?,0'],
+            ['a UA of Windows 8 without a canvas', {ua: WEB_BROWSER, globals: {document: undefined}}, '8?,0'],
+            ['IE 10 in a worker', {ua: 'Mozilla/5.0 (compatible; MSIE 10.0; Windows NT 6.2; Win64; x64; Trident/6.0)', globals: {document: undefined}}, '8,0'],
             ['no Promise', {ua: SAFARI, globals: {Promise: undefined}}, '26,1'],
         ]) {
             const {kit, count} = measured(MACS['26'], environment);
             report('fonts: ' + name, [told(kit.os), count.canvases].join(), expected);
+        }
+        {
+            const {kit} = measured(WINDOWS_11, {ua: WINDOWS_8('Chrome/140.0.0.0').replace('6.2', '6.1'), hints: chromium('Windows', '19.0.0', '140'), globals: {document: undefined}});
+            const first = told(kit.os);
+            await kit.ready;
+            report('an app that names Windows 7, without a canvas', [first, told(kit.os)].join(), '7,11?');
+            kit.userAgent = CHROME_WINDOWS('140.0.0.0');
+            report('a set UA is not taken for it', told(kit.os), '10?');
+            kit.reset();
+            report('gone after reset', told(kit.os), '7');
+            await kit.ready;
+            report('and back with the hints', told(kit.os), '11?');
+        }
+        // Each set UA and each `reset()` asks for the hints again, and an earlier answer may still come.
+        for (const [name, ua, hints, width, expected] of [
+            ['Supermium as Windows 7, Windows 7', WINDOWS_8('Chrome/144.0.0.0').replace('6.2', '6.1'), chromium('Windows', '19.0.0', '144'), WINDOWS_7, '7'],
+            ['Supermium as Windows 7, Windows 8.1', WINDOWS_8('Chrome/144.0.0.0').replace('6.2', '6.1'), chromium('Windows', '19.0.0', '144'), WINDOWS_8_1, '8.1'],
+            ['Qt 6.7, Windows 11', QT_6, chromium('Windows', '15.0.0', '118'), WINDOWS_11, '11'],
+        ]) {
+            const {kit} = measured(width, {ua, hints});
+            kit.userAgent = 'x';
+            kit.reset();
+            await kit.ready;
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            report('the hints merged twice: ' + name, told(kit.os), expected);
+        }
+        {
+            const {kit, count} = measured(WINDOWS_11, {ua: CHROME_WINDOWS('159.0.0.0'), hints: chromium('Windows', '19.0.0', '159')});
+            kit.userAgent = WINDOWS_8('Chrome/140.0.0.0').replace('6.2', '6.1');
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            report('hints that arrive under a set UA of Windows 7', [told(kit.os), count.canvases].join(), '7,0');
         }
     }
 

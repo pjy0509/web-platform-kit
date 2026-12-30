@@ -10,7 +10,8 @@ import {parseOS} from "./os";
 function resolveOS(os: NameVersionPair<OS>, engine: NameVersionPair<Engines>): OSInfo {
     const real: boolean = state.userAgent === USER_AGENT;
     const hinted: boolean | undefined = real ? state.hintedOSVersionAmbiguous : undefined;
-    const ambiguous: boolean = typeof hinted === 'undefined' ? isVersionAmbiguous(os, engine) : hinted;
+    const contradicted: string | undefined = real ? state.contradictedOSVersion : undefined;
+    const ambiguous: boolean = typeof contradicted !== 'undefined' || (typeof hinted === 'undefined' ? isVersionAmbiguous(os, engine) : hinted);
 
     if (!ambiguous || !real || typeof hinted !== 'undefined' || (os.name !== 'macos' && os.name !== 'windows')) return {
         name: os.name,
@@ -22,10 +23,10 @@ function resolveOS(os: NameVersionPair<OS>, engine: NameVersionPair<Engines>): O
         name: os.name,
         // Measured on the first read, not at import: it holds the page up.
         get version(): string {
-            return resolveFontVersion(os, engine);
+            return resolveFontVersion(os, engine, contradicted);
         },
         get versionAmbiguous(): boolean {
-            return isFontVersionAmbiguous(os, engine);
+            return isFontVersionAmbiguous(os, engine, contradicted);
         }
     };
 }

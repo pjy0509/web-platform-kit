@@ -26,24 +26,34 @@ const HIGH_ENTROPY_BRAND_NAME_MAP: Record<string, string> = {
 
 // Browser:     Chromium browsers (Windows)
 // Version:     Windows 7 and later
-// Bug:         `platformVersion` is not the Windows version: `0.3` is 8.1, 1 to 10 are 10, 13 and above are 11.
-// Rationale:   0.x by the WICG draft, the rest by Microsoft. Run on Windows 10 and 11, not on 7 to 8.1.
-// Sources:     https://learn.microsoft.com/en-us/microsoft-edge/web-platform/how-to-detect-win11
+// Bug:         `platformVersion` is not the Windows version: `0.3` is 8.1, 1 to 12 are 10, 13 and above are 11.
+// Rationale:   0.x by the WICG draft, the rest by Microsoft; 13 is from its "how-to-detect-win11". Run on 8 to 11.
+// Sources:     https://learn.microsoft.com/en-us/microsoft-edge/web-platform/user-agent-guidance
 //              https://wicg.github.io/ua-client-hints/#get-the-legacy-windows-version-number
 function resolveWindowsPlatformVersion(platformVersion: string): string {
-    const parts: string[] = platformVersion.split('.');
-    const major: number = parseInt(parts[0], 10);
+    const major: number = parseInt(platformVersion, 10);
 
-    if (major === 0) {
-        if (parts[1] === '1') return '7';
-        if (parts[1] === '2') return '8';
-        if (parts[1] === '3') return '8.1';
-        return '';
-    }
+    // Browser:     Chromium browsers (Windows)
+    // Version:     90 ≤ v ≤ 94
+    // Bug:         They send the NT version instead: `6.1` on Windows 7, `6.3` on 8.1.
+    // Rationale:   The 6 of later ones is a Windows 10 and comes as `6.0`. From the source, not run.
+    // Sources:     https://github.com/chromium/chromium/blob/94.0.4606.81/components/embedder_support/user_agent_utils.cc#L155-L158
+    const older: RegExpExecArray | null = /^[06]\.([123])(?:\.|$)/.exec(platformVersion);
 
+    if (older !== null) return older[1] === '1' ? '7' : older[1] === '2' ? '8' : '8.1';
     if (major >= 13) return '11';
-    if (major >= 1 && major <= 10) return '10';
+    if (major >= 1) return '10';
     return '';
+}
+
+function resolvePlatform(platform: string): OS | undefined {
+    if (/android/i.test(platform)) return 'android';
+    if (/ios|iphone|ipad/i.test(platform)) return 'ios';
+    if (/windows|win32/i.test(platform)) return 'windows';
+    if (/macos|macintel/i.test(platform)) return 'macos';
+    if (/linux|chrom(?:e|ium) ?os/i.test(platform)) return 'linux';
+
+    return undefined;
 }
 
 /**
@@ -119,40 +129,58 @@ export function parseFromHighEntropyValues(): Promise<void> {
                 }
 
                 if (!platformUntold) {
-                    if (/linux|chrom(?:e|ium) ?os/i.test(platform)) {
+                    state.hintedOSName = resolvePlatform(platform);
+
+                    const name: OS = typeof state.hintedOSName === 'undefined' ? os.name : state.hintedOSName;
+                    // False where an app or an extension sets a UA of another system, whose version is not this one's.
+                    const sameSystem: boolean = name === os.name;
+                    const engineVersion: string = parseEngine().version;
+
+                    if (name === 'linux') {
                         // ChromeOS sends its own build number.
                         state.hintedOSVersion = '';
-                    } else if (os.name === 'windows') {
-                        // Only `Windows NT 10.0` is ambiguous. A UA that names an older Windows keeps its version:
-                        // old Chromium sent the NT version here (6.1 on Windows 7).
-                        const windowsVersion: string = os.version === '10' ? resolveWindowsPlatformVersion(platformVersion) : '';
+                    } else if (name === 'windows') {
+                        // Browser:     Playwright's Chromium with the UA of another device
+                        // Version:     All versions
+                        // Bug:         The hint repeats the number in the UA, `5.1` for XP.
+                        // Rationale:   Chromium itself always sends three parts. From the source, not run.
+                        // Sources:     https://github.com/microsoft/playwright/blob/v1.66.1/packages/playwright-core/src/server/chromium/crPage.ts#L1378-L1398
+                        const repeated: boolean = sameSystem && os.version !== '10' && !/^\d+\.\d+\.\d/.test(platformVersion);
+                        const windowsVersion: string = repeated ? '' : resolveWindowsPlatformVersion(platformVersion);
 
-                        if (windowsVersion !== '') state.hintedOSVersion = windowsVersion;
+                        if (windowsVersion !== '' || !sameSystem) state.hintedOSVersion = windowsVersion;
+
+                        // Browser:     Supermium
+                        // Version:     124 R2 and later, on Windows 10 1803 and earlier
+                        // Bug:         The hint is always 15 or 19, as on Windows 11.
+                        // Rationale:   A program on 11 can name an older one in its UA too, so the fonts decide. From the source, not run.
+                        // Sources:     https://github.com/win32ss/supermium/blob/82756ad44e/components/embedder_support/user_agent_utils.cc#L185-L187
+                        //              https://github.com/win32ss/supermium/blob/v150-r4/client_hints.patch
+                        if (windowsVersion === '11' && sameSystem && /^(?:2000|XP|Vista|RT|7|8|8\.1)$/.test(os.version)) state.contradictedOSVersion = os.version;
+
+                        // Kept from an earlier answer, after which `os.version` is already the hint's.
+                        const contradicted: boolean = typeof state.contradictedOSVersion !== 'undefined';
 
                         // Browser:     Chromium browsers (Windows)
-                        // Version:     90 ≤ v ≤ 94
-                        // Bug:         `platformVersion` is 10 on Windows 11 too.
-                        // Rationale:   So the fonts decide there. Run on 94 and 95.
+                        // Version:     90 ≤ v ≤ 94; programs without a manifest for Windows 8.1 or later, v < 112
+                        // Bug:         `platformVersion` is 10 on Windows 11 too, in those programs `6.2` (to 94), `0.2` or `0.0`.
+                        // Rationale:   So the fonts decide there. Run on 94 and 95, and on Windows 8, not in such programs.
                         // Sources:     https://github.com/chromium/chromium/blob/95.0.4638.54/components/embedder_support/user_agent_utils.cc#L245-L246
-                        if (os.version === '10' && platformVersion !== '' && compareVersion(parseEngine().version, '95') >= 0) state.hintedOSVersionAmbiguous = windowsVersion === '';
+                        //              https://github.com/chromium/chromium/blob/112.0.5615.49/components/embedder_support/user_agent_utils.cc#L67-L72
+                        if (!contradicted && windowsVersion !== '' && windowsVersion !== '8' && compareVersion(engineVersion, '95') >= 0) state.hintedOSVersionAmbiguous = false;
                     } else if (platformVersion !== '') {
-                        state.hintedOSVersion = resolveHintVersion(os.version, platformVersion);
+                        state.hintedOSVersion = sameSystem ? resolveHintVersion(os.version, platformVersion) : platformVersion;
 
                         // Browser:     Chromium browsers (macOS)
-                        // Version:     90 ≤ v ≤ 92
-                        // Bug:         `platformVersion` is 10.15.7 on every later macOS too.
-                        // Rationale:   So the fonts decide there. Run on 92 and 93. 10.16 names no macOS in any version.
+                        // Version:     90 ≤ v ≤ 92; apps built with an SDK before macOS 11
+                        // Bug:         `platformVersion` is 10.15.7 on every later macOS too, in those apps 10.16.
+                        // Rationale:   So the fonts decide there. Run on 92 and 93. 10.16 names no macOS; of Chromium only 86 and 87 turn it into 11.
                         // Sources:     https://github.com/chromium/chromium/blob/93.0.4577.82/components/embedder_support/user_agent_utils.cc#L148-L154
-                        if (os.name !== 'macos' || compareVersion(parseEngine().version, '93') >= 0) state.hintedOSVersionAmbiguous = /^10\.16(?:\.|$)/.test(platformVersion);
+                        //              https://github.com/chromium/chromium/blob/86.0.4240.75/base/system/sys_info_mac.mm#L65-L76
+                        if (name !== 'macos' || (compareVersion(engineVersion, '93') >= 0 && !/^10\.16(?:\.|$)/.test(platformVersion))) state.hintedOSVersionAmbiguous = false;
+                    } else if (!sameSystem) {
+                        state.hintedOSVersion = '';
                     }
-                }
-
-                if (!platformUntold) {
-                    if (/android/i.test(platform)) state.hintedOSName = 'android';
-                    else if (/ios|iphone|ipad/i.test(platform)) state.hintedOSName = 'ios';
-                    else if (/windows|win32/i.test(platform)) state.hintedOSName = 'windows';
-                    else if (/macos|macintel/i.test(platform)) state.hintedOSName = 'macos';
-                    else if (/linux|chrom(?:e|ium) ?os/i.test(platform)) state.hintedOSName = 'linux';
                 }
 
                 if (!platformUntold) {

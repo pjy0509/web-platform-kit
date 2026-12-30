@@ -63,8 +63,16 @@ function resolveWindowsVersion(string: string | undefined): string {
     return string;
 }
 
+/**
+ * The version in `Version/`. Chrome's is a constant, behind its own `CriOS/`.
+ */
 function parseSafariVersion(): string {
-    const execs: RegExpExecArray | null = /\) Version\/([\d.]+)/.exec(state.userAgent);
+    // Browser:     Brave (iPadOS)
+    // Version:     All versions that name themselves
+    // Bug:         `Brave/1` stands before `Version/`, where others have nothing.
+    // Rationale:   Its `Version/` is that of iPadOS. By its source and by published UAs, not run.
+    // Sources:     https://github.com/brave/brave-core/blob/4945ccd239ca19c5d034650d615fc1262f47e18c/ios/brave-ios/Sources/UserAgent/UserAgentBuilder.swift#L98-L114
+    const execs: RegExpExecArray | null = /\) (?:Brave\/\d+ )?Version\/([\d.]+)/.exec(state.userAgent);
 
     return execs !== null ? execs[1] : '';
 }
@@ -84,19 +92,31 @@ export function parseOS(): NameVersionPair<OS> {
         }
     }
 
-    // Browser:     Safari
+    if (name === 'windows' && version === '10') {
+        // Browser:     Web views of Store apps (EdgeHTML)
+        // Version:     Windows 11
+        // Bug:         They report `Windows NT 10.0`, as on Windows 10.
+        // Rationale:   EdgeHTML names the build of Windows in `Edge/`, and 22000 is the first of 11. Not run.
+        // Sources:     https://learn.microsoft.com/en-us/previous-versions/windows/internet-explorer/ie-developer/compatibility/hh869301(v=vs.85)
+        const build: RegExpExecArray | null = /\bedge\/\d+\.(\d+)/i.exec(state.userAgent);
+
+        if (build !== null && parseInt(build[1], 10) >= 22000) version = '11';
+    }
+
+    // Browser:     Safari; apps built with an SDK before iOS 26
     // Version:     iOS 26 and later
-    // Bug:         The UA keeps the version of iOS at 18.x.
-    // Rationale:   `Version/` has the real one, as Safari ships with the OS. iPadOS 26.2 run in the simulator.
+    // Bug:         The UA keeps the version of iOS at 18.x, in those apps at 19.0.
+    // Rationale:   `Version/` has the real one, as Safari ships with the OS. No iOS 19 came out. Run on 26.2, not in such apps.
     // Sources:     https://bugs.webkit.org/show_bug.cgi?id=298260
-    //              https://bugs.webkit.org/show_bug.cgi?id=298473
-    if (name === 'ios' && parseInt(version.split('.')[0], 10) === 18) {
+    //              https://developer.apple.com/forums/thread/790679
+    if (name === 'ios' && /^1[89](?:\.|$)/.test(version)) {
         const safariVersion: string = parseSafariVersion();
-        // Facebook (`FBSV/26.0`) and Instagram (`; iOS 26_0`) have no `Version/`.
-        const appVersion: RegExpExecArray | null = /(?:fbsv\/|; ios )(\d+(?:[._]\d+)*)/i.exec(state.userAgent);
+        // Facebook (`FBSV/26.0`) and Instagram (`; iOS 26_0`, `; iPadOS 26_0`) have no `Version/`.
+        const appVersion: RegExpExecArray | null = /(?:fbsv\/|; i(?:pad)?os )(\d+(?:[._]\d+)*)/i.exec(state.userAgent);
 
         if (parseInt(safariVersion.split('.')[0], 10) >= 26) version = safariVersion;
         else if (appVersion !== null && parseInt(appVersion[1], 10) >= 26) version = resolveUnderscoreVersion(appVersion[1]);
+        else if (/(?: os |; i(?:pad)?os |fbsv\/)19(?!\d)/i.test(state.userAgent)) version = '26';
     }
 
     if (state.userAgent === USER_AGENT) {
@@ -107,7 +127,17 @@ export function parseOS(): NameVersionPair<OS> {
         // iPadOS sends macOS's UA. Safari ships with the OS, so its `Version/` is the version.
         if (name === 'macos' && typeof NAVIGATOR !== 'undefined' && NAVIGATOR !== null && typeof NAVIGATOR.standalone !== 'undefined' && typeof NAVIGATOR.maxTouchPoints === 'number' && NAVIGATOR.maxTouchPoints > 2) {
             name = 'ios';
-            version = parseSafariVersion();
+
+            // Browser:     DuckDuckGo (iPadOS)
+            // Version:     iPadOS < 26, older versions of the app on 26 too
+            // Bug:         `Version/` is a constant, `18.3` or `16.5`.
+            // Rationale:   `Ddg/` has the version of iPadOS. By its source and by published UAs, not run.
+            // Sources:     https://github.com/duckduckgo/apple-browsers/blob/7b562b76d8/iOS/LocalPackages/BrowserPrivacy/Sources/BrowserPrivacy/Web/UserAgentManaging.swift#L348-L360
+            const duckDuckGo: RegExpExecArray | null = /\bddg\/([\d.]+)/i.exec(state.userAgent);
+
+            version = duckDuckGo !== null ? duckDuckGo[1] : parseSafariVersion();
+            // iPadOS 26, as told to an app built with an older SDK. See above.
+            if (/^19(?:\.|$)/.test(version)) version = '26';
         }
     }
 

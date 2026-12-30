@@ -13,6 +13,8 @@ interface State {
     parsedCache: ParsedCache | null;
     hintedOSName: OS | undefined;
     hintedOSVersion: string | undefined;
+    // The UA's, where it names an older Windows than a hint of 11.
+    contradictedOSVersion: string | undefined;
     // `undefined` where no hint decides it.
     hintedOSVersionAmbiguous: boolean | undefined;
     hintedBrowserName: Browsers | undefined;
@@ -31,6 +33,7 @@ export const state: State = {
     parsedCache: null,
     hintedOSName: undefined,
     hintedOSVersion: undefined,
+    contradictedOSVersion: undefined,
     hintedOSVersionAmbiguous: undefined,
     hintedBrowserName: undefined,
     hintedBrowserVersion: undefined,
@@ -46,6 +49,7 @@ export function invalidateCache(): void {
 
     state.hintedOSName = undefined;
     state.hintedOSVersion = undefined;
+    state.contradictedOSVersion = undefined;
     state.hintedOSVersionAmbiguous = undefined;
     state.hintedBrowserName = undefined;
     state.hintedBrowserVersion = undefined;

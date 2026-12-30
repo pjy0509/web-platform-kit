@@ -23,7 +23,7 @@ export interface PlatformKitInstance {
      * Resolves once the User-Agent Client Hints have merged in, at once where there are none.
      *
      * @remarks
-     * Until then the values come from the UA string, and the version of macOS and of Windows 10 or 11
+     * Until then the values come from the UA string, and the version of macOS and of Windows 8.1, 10 or 11
      * from the system's fonts. On Android with "Desktop site" on it can take up to 1 second. Re-created
      * whenever `userAgent` is set.
      */
@@ -248,8 +248,8 @@ export interface NameVersionPair<T> {
 export interface OSInfo extends NameVersionPair<OS> {
     /**
      * `true` where the browser sends this `version` on several versions of the system, and neither the
-     * fonts nor the Client Hints tell which: macOS `'10.15.7'`, Windows `'10'`, Android `'10'`,
-     * iOS `'18.7'`.
+     * fonts nor the Client Hints tell which: macOS `'10.15.7'`, Windows `'8'`, `'10'` and `'11'`,
+     * Android `'10'`, iOS `'18.7'`.
      *
      * @remarks
      * `false` does not promise that `version` is right. Its first read can measure the fonts, as that
