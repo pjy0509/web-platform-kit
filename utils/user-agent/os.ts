@@ -8,12 +8,11 @@ const OS_RESOLVER_MAP: [RegExp, OS, VersionResolver?][] = [
     [/windows nt (6\.[23]); arm/i, 'windows', 'RT'],
     // Windows IoT/Mobile/Phone
     [/windows (?:phone|mobile|iot)(?: os)?[\/ ]?([\d.]*( se)?)/i, 'windows'],
-    // Windows ME identifies itself as "Windows 98; Win 9x 4.90", so it must be checked
-    // before the label pattern below claims the `98`
+    // Windows ME, before the row below: `Windows 98; Win 9x 4.90`
     [/win 9x 4\.90/i, 'windows', 'ME'],
     // Windows 3.1/95/98/ME/2000/XP/Vista/7/8/8.1/10/11
     [/windows[\/ ](1[01]|2000|3\.1|7|8(\.1)?|9[58]|me|server 20\d\d( r2)?|vista|xp)/i, 'windows'],
-    // Windows NT, by its number; before the row without one, as PowerShell says `Windows NT; Windows NT 10.0`
+    // Windows NT, before the row without a number: PowerShell says `Windows NT; Windows NT 10.0`
     [/windows nt ?(\d[\d.]*)(?!.+xbox)/i, 'windows', resolveWindowsVersion],
     [/\bwinnt ?(\d[\d.]*)/i, 'windows', resolveWindowsVersion],
     [/(?:windows |\bwin)nt\b(?!.+xbox)/i, 'windows', 'NT'],
@@ -36,7 +35,7 @@ const OS_RESOLVER_MAP: [RegExp, OS, VersionResolver?][] = [
     // Android
     [/android\w*[-\/.; ]?([\d.]*)/i, 'android'],
 
-    // Linux and the Linux-based platforms (ChromeOS, Tizen, webOS, KaiOS, Sailfish…). Checked after Android, whose UA also carries `Linux`. Their own version numbers are not Linux versions, so none is reported.
+    // Linux-based platforms, after Android, whose UA says `Linux` too. Their own versions are not Linux versions
     [/\b(?:linux|cros|tizen|web0?s|kaios)\b/i, 'linux', ''],
 ];
 
@@ -85,10 +84,15 @@ export function parseOS(): NameVersionPair<OS> {
         }
     }
 
-    // Safari on iOS/iPadOS 26 and later freezes the UA's OS version in 18.x (18_6, 18_6_2, then 18_7: WebKit bugs 298260, 298473); its `Version/` carries the real one.
+    // Browser:     Safari
+    // Version:     iOS 26 and later
+    // Bug:         The UA keeps the version of iOS at 18.x.
+    // Rationale:   `Version/` has the real one, as Safari ships with the OS. iPadOS 26.2 run in the simulator.
+    // Sources:     https://bugs.webkit.org/show_bug.cgi?id=298260
+    //              https://bugs.webkit.org/show_bug.cgi?id=298473
     if (name === 'ios' && parseInt(version.split('.')[0], 10) === 18) {
         const safariVersion: string = parseSafariVersion();
-        // Facebook's (`FBSV/26.0`) and Instagram's (`; iOS 26_0`) UAs have no `Version/`, but state the version themselves.
+        // Facebook (`FBSV/26.0`) and Instagram (`; iOS 26_0`) have no `Version/`.
         const appVersion: RegExpExecArray | null = /(?:fbsv\/|; ios )(\d+(?:[._]\d+)*)/i.exec(state.userAgent);
 
         if (parseInt(safariVersion.split('.')[0], 10) >= 26) version = safariVersion;
@@ -100,7 +104,7 @@ export function parseOS(): NameVersionPair<OS> {
         if (typeof state.hintedOSName !== 'undefined') name = state.hintedOSName;
         if (typeof state.hintedOSVersion !== 'undefined') version = state.hintedOSVersion;
 
-        // iPadOS sends macOS's UA with a frozen `10_15_7`; its version is Safari's `Version/` (Safari ships with the OS), or `''` where the UA has none.
+        // iPadOS sends macOS's UA. Safari ships with the OS, so its `Version/` is the version.
         if (name === 'macos' && typeof NAVIGATOR !== 'undefined' && NAVIGATOR !== null && typeof NAVIGATOR.standalone !== 'undefined' && typeof NAVIGATOR.maxTouchPoints === 'number' && NAVIGATOR.maxTouchPoints > 2) {
             name = 'ios';
             version = parseSafariVersion();
@@ -114,8 +118,7 @@ export function parseOS(): NameVersionPair<OS> {
 }
 
 /**
- * Whether this is a web view in an iPad app. It sends macOS's UA like iPadOS Safari, but
- * without the `Safari` token every browser there has.
+ * Whether this is a web view in an iPad app: macOS's UA without the `Safari` token.
  */
 export function isIPadWebview(osName: OS): boolean {
     return osName === 'ios' && /macintosh.+applewebkit(?!.*safari)/i.test(state.userAgent);

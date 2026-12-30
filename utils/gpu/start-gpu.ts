@@ -51,7 +51,12 @@ function lookupWebGPU(): Promise<void> {
                 const fallbackAdapter: boolean = adapter.isFallbackAdapter === true;
 
                 if (typeof adapter.info !== 'undefined' && adapter.info !== null) return mergeWebGPUInfo(adapter.info, fallbackAdapter);
-                // Chromium 113–126 only had the (since removed) async form.
+                // Browser:     Chromium browsers
+                // Version:     113 ≤ v < 127
+                // Bug:         The adapter has no `info`, only the async `requestAdapterInfo()`, which 131 removed.
+                // Rationale:   Told by whether the method exists. From MDN's data and Chrome's notes, not run.
+                // Sources:     https://developer.chrome.com/blog/new-in-webgpu-127
+                //              https://github.com/mdn/browser-compat-data/blob/v8.1.14/api/GPUAdapter.json
                 if (typeof adapter.requestAdapterInfo === 'function') {
                     return adapter.requestAdapterInfo().then(function (info: WebGPUAdapterInfoLike): void {
                         mergeWebGPUInfo(info, fallbackAdapter);
@@ -68,7 +73,7 @@ function lookupWebGPU(): Promise<void> {
 
     const setTimeout: (handler: () => void, timeout: number) => unknown = GLOBAL.setTimeout;
 
-    // Some drivers stall adapter creation; never let that hold `gpuReady` hostage. A late answer still updates `gpu`.
+    // Some drivers stall adapter creation. A late answer still updates `gpu`.
     return Promise.race([
         lookup,
         new Promise<void>(function (resolve: () => void): void {

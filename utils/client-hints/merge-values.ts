@@ -2,8 +2,9 @@ import {ANDROID_DESKTOP_SITE, USER_AGENT, USER_AGENT_DATA} from "../common/get-g
 import {resolvedThenable} from "../common/resolved-thenable";
 import {isRecord} from "../common/type-guards";
 import {ParsedCache, state} from "../state";
-import {HighEntropyBrand, HighEntropyValues} from "../types";
+import {HighEntropyBrand, HighEntropyValues, NameVersionPair, OS} from "../types";
 import {isFoldable} from "../user-agent/foldable";
+import {parseOS} from "../user-agent/os";
 import {getParsedCache} from "../user-agent/parse";
 import {readHint, shapeHighEntropyValues} from "./shape-values";
 
@@ -21,8 +22,12 @@ const HIGH_ENTROPY_BRAND_NAME_MAP: Record<string, string> = {
     'OperaMobile': 'Opera Mobi',
 };
 
-// Windows `platformVersion` per Microsoft Learn, "Detect Windows 11 and CPU architecture using User-Agent Client Hints": major 0 is Windows 7–8.1, 1–10 is Windows 10, 13 and above Windows 11.
-// The minor of a major 0 follows the WICG UA-CH draft's legacy Windows version: 0.1 is 7, 0.2 is 8, 0.3 is 8.1. Anything else is `''`.
+// Browser:     Chromium browsers (Windows)
+// Version:     Windows 7 and later
+// Bug:         `platformVersion` is not the Windows version: `0.3` is 8.1, 1 to 10 are 10, 13 and above are 11.
+// Rationale:   0.x by the WICG draft, the rest by Microsoft. Run on Windows 10 and 11, not on 7 to 8.1.
+// Sources:     https://learn.microsoft.com/en-us/microsoft-edge/web-platform/how-to-detect-win11
+//              https://wicg.github.io/ua-client-hints/#get-the-legacy-windows-version-number
 function resolveWindowsPlatformVersion(platformVersion: string): string {
     const parts: string[] = platformVersion.split('.');
     const major: number = parseInt(parts[0], 10);
@@ -40,8 +45,8 @@ function resolveWindowsPlatformVersion(platformVersion: string): string {
 }
 
 /**
- * The Client Hints version to use, or `undefined` to keep the UA's. A web view answers with a
- * shortened version (`14` where its UA says `14.0.1`), and an empty hint states nothing.
+ * The Client Hints version, or `undefined` to keep the UA's: a web view's hint can be shorter (`14`
+ * for `14.0.1`).
  */
 function resolveHintVersion(parsed: string, hint: string): string | undefined {
     if (hint === '' || parsed.indexOf(hint + '.') === 0) return undefined;
@@ -64,13 +69,15 @@ export function parseFromHighEntropyValues(): Promise<void> {
                 const platformVersion: string = values.platformVersion;
                 const platform: string = values.platform;
                 const parsed: ParsedCache = getParsedCache();
-                // In "Desktop site" the hints call Android `Linux` and the device a desktop. An Android laptop sends the same UA, but its hints say `Android`.
+                // The UA's version: reading the one of `parsed` would measure the fonts.
+                const os: NameVersionPair<OS> = parseOS();
+                // In "Desktop site" the hints say `Linux`. An Android laptop has the same UA, but its hints say `Android`.
                 const desktopSite: boolean = ANDROID_DESKTOP_SITE && !/android/i.test(platform);
 
                 // Browser:     Edge (Xbox)
                 // Version:     All versions whose UA names Xbox
                 // Bug:         The hints call the platform `Windows`, though a console is not a Windows PC.
-                // Rationale:   Xbox has no name here, so it stays `unknown`. Some UAs do not name it, and read `windows`.
+                // Rationale:   Xbox has no name here, so it stays `unknown`. From published UAs, not run.
                 // Sources:     https://github.com/nielsbasjes/yauaa/blob/main/analyzer/src/main/resources/UserAgents/GameConsoles.yaml
                 //              https://github.com/faisalman/ua-parser-js/pull/696
                 const platformUntold: boolean = desktopSite || XBOX_PATTERN.test(USER_AGENT);
@@ -85,10 +92,10 @@ export function parseFromHighEntropyValues(): Promise<void> {
                     let brandName: string = brands[i].brand;
 
                     if (/not.a.brand/i.test(brandName)) continue;
-                    // Whale, Yandex and other browsers whose UA reads as Chrome add their own brand, with their own version number.
+                    // Whale, Yandex and others add a brand with a version number of their own.
                     if (parsed.browser.name === 'chrome' && brandName !== 'Chromium' && typeof HIGH_ENTROPY_BRAND_NAME_MAP[brandName] === 'undefined') continue;
 
-                    // `browserName` starts as the parsed lower-case name (`'chrome'`), so the Chromium tests ignore case.
+                    // `browserName` starts in lower case (`'chrome'`).
                     if (prevBrandName === null || (/chrom/i.test(prevBrandName) && brandName !== 'Chromium') || (prevBrandName === 'Edge' && /WebView2/.test(brandName))) {
                         brandName = HIGH_ENTROPY_BRAND_NAME_MAP[brandName] || brandName;
                         prevBrandName = browserName;
@@ -111,16 +118,16 @@ export function parseFromHighEntropyValues(): Promise<void> {
 
                 if (!platformUntold) {
                     if (/linux|chrom(?:e|ium) ?os/i.test(platform)) {
-                        // ChromeOS reports its own build number here, which is not a Linux version.
+                        // ChromeOS sends its own build number.
                         state.hintedOSVersion = '';
-                    } else if (parsed.os.name === 'windows') {
-                        // Only a UA stating `Windows NT 10.0` is ambiguous (10, 11, or 7–8.1 behind a reduced UA). Before its UniversalApiContract
-                        // source, Chromium sent the NT version here (6.1 on Windows 7), so a UA naming an older Windows keeps its own version.
-                        const windowsVersion: string = parsed.os.version === '10' ? resolveWindowsPlatformVersion(platformVersion) : '';
+                    } else if (os.name === 'windows') {
+                        // Only `Windows NT 10.0` is ambiguous. A UA that names an older Windows keeps its version:
+                        // old Chromium sent the NT version here (6.1 on Windows 7).
+                        const windowsVersion: string = os.version === '10' ? resolveWindowsPlatformVersion(platformVersion) : '';
 
                         if (windowsVersion !== '') state.hintedOSVersion = windowsVersion;
                     } else if (platformVersion !== '') {
-                        state.hintedOSVersion = resolveHintVersion(parsed.os.version, platformVersion);
+                        state.hintedOSVersion = resolveHintVersion(os.version, platformVersion);
                     }
                 }
 
@@ -138,7 +145,7 @@ export function parseFromHighEntropyValues(): Promise<void> {
 
                         if (formFactor === 'tablet') state.hintedDevice = 'tablet';
                         else if (formFactor === 'mobile') state.hintedDevice = 'mobile';
-                        // Chrome answers `Desktop` on Android tablets, whose UA then says `Android` without `Mobile`.
+                        // Chrome says `Desktop` on Android tablets.
                         else if (formFactor === 'desktop' && !/android/i.test(USER_AGENT)) state.hintedDevice = 'desktop';
                     }
                 }

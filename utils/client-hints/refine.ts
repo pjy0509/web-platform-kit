@@ -10,7 +10,7 @@ export function refine(): Promise<void> {
     const hints: Promise<void> = parseFromHighEntropyValues();
     const original: Promise<void> | null = ANDROID_DESKTOP_SITE ? lookupOriginalUserAgent() : null;
     const answers: Promise<void> = original === null ? hints : hints.then(function (): Promise<void> | void {
-        // An Android laptop sends the same UA, but its own hints are the real ones already.
+        // An Android laptop sends the same UA, but its hints are the real ones.
         if (state.highEntropyValues === null || !/android/i.test(state.highEntropyValues.platform) || state.highEntropyValues.platformVersion === '' || state.highEntropyValues.model === '') return original;
     });
 

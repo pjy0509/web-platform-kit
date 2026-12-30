@@ -9,7 +9,7 @@
 A TypeScript user-agent and platform detection library that runs down to IE 9.
 
 - Parses the OS, browser, engine and device form factor from the UA string, refined with User-Agent Client Hints on Chromium.
-- Without Client Hints, detects the version of macOS and of Windows 10 and 11 from the system's fonts.
+- Detects the version of macOS and of Windows 10 and 11 from the system's fonts. With Client Hints, their version is used.
 - Detects in-app browsers, WebViews, installed PWAs and Node.
 - Reads GPU details from WebGL and WebGPU.
 - Compares dotted version strings.
@@ -125,7 +125,7 @@ The exported types are `OS`, `Browsers`, `Engines`, `Devices`, `InAppBrowsers`, 
 
 ## Client Hints
 
-`ready` resolves once Chromium's User-Agent Client Hints have refined the values. Until then, every value is parsed from the UA string alone. On other browsers `ready` has already resolved, except in [Android's "Desktop site"](#notes), where it takes up to 1 second.
+`ready` resolves once Chromium's User-Agent Client Hints have refined the values. Until then, the values are parsed from the UA string, and the version of macOS and of Windows 10 and 11 is detected from the system's fonts. On other browsers `ready` has already resolved, except in [Android's "Desktop site"](#notes), where it takes up to 1 second.
 
 Client Hints refine these values:
 
@@ -139,9 +139,9 @@ Client Hints are not available in Safari, in Firefox and on HTTP pages. The UA s
 
 - It is the major version only: `'11'`–`'15'`, `'26'` and `'27'` for macOS, `'10'` and `'11'` for Windows. On macOS 10.15 it is the version of the UA string.
 - The fonts are measured once, on the first access to `os.version`. This can take nearly a second, depending on the environment. Nothing is measured at import.
-- Where it cannot be detected, it is `''` on macOS and `'10'` on Windows. This applies to workers without a canvas, browsers that hide fonts, and Firefox 61 and earlier on Windows 11.
+- Where it cannot be detected, it is the version of the UA string: `'10.15.7'` on macOS (`'10.15'` in Firefox), `'10'` on Windows. This applies to workers without a canvas, browsers that hide fonts, and Firefox 61 and earlier on Windows 11.
 - macOS 11.0–11.6.1 can be detected as 10.15.
-- In Chrome 90–92 (macOS) and Chrome 90–94 (Windows), the fonts are used after `ready` even with Client Hints.
+- In browsers with Client Hints, it changes to the version of the hints after `ready`. In Chrome 90–92 (macOS) and Chrome 90–94 (Windows), the fonts are used after `ready` too.
 
 `highEntropyValues` holds the hints the browser sent.
 
@@ -259,7 +259,7 @@ Runs down to **IE 9**.
 | Client Hints | Chrome 90, Edge 90, Opera 76 | UA string and the system's fonts · `highEntropyValues` is `null` |
 | `Promise` (`ready`, `gpuReady`) | Chrome 32, Edge 12, Firefox 29, Safari 8 | Object with only `then`, `catch`, `finally` · runs its callback at once |
 | `SharedWorker` (`os.version`, `device`, `highEntropyValues` in Android's "Desktop site") | Chrome 148, Samsung Internet 31, Firefox 33 | `''`, `tablet`, a desktop's values |
-| `OffscreenCanvas` (`os.version` by fonts in a worker) | Chrome 69, Edge 79, Firefox 105, Safari 16.4 | `''` on macOS, `'10'` on Windows |
+| `OffscreenCanvas` (`os.version` by fonts in a worker) | Chrome 69, Edge 79, Firefox 105, Safari 16.4 | Version of the UA string (`'10.15.7'`, `'10.15'`, `'10'`) |
 | `display-mode` media query (`standalone` outside iOS) | Chrome 42, Edge 79, Firefox 47, Safari 13 | `false` |
 | WebGL (`gpu.vendor`, `gpu.renderer`) | Chrome 9, Firefox 4, Safari 5.1, IE 11 | `''` |
 | WebGPU (`gpu.architecture`, `gpu.device`, `gpu.description`) | Chrome 113, Edge 113, Safari 26, Firefox 141 (Windows), 147 (macOS on Apple silicon) | `''` |

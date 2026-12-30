@@ -1,5 +1,4 @@
-// What the real environment reads as: Client Hints, the system's fonts, iPads, Android's "Desktop site", foldables and
-// installed apps, against the built UMD inside a vm with mocked globals. Run: npm test (build first).
+// What the real environment reads as, against the built UMD inside a vm with mocked globals. Run: npm test (build first).
 const fs = require('fs');
 const vm = require('vm');
 
@@ -20,7 +19,7 @@ function brands(...names) {
 const CHROME = brands(['Google Chrome', '152.0.7499.40'], ['Chromium', '152.0.7499.40']);
 const DESKTOP_SITE_HINTS = {fullVersionList: CHROME, mobile: false, platform: 'Linux', platformVersion: '', formFactors: ['Desktop'], model: ''};
 
-// A shared worker that runs the kit's own source with the browser's original UA and hints.
+// A shared worker with the browser's original UA and hints.
 function sharedWorker(sources, userAgent, hints, log) {
     return function SharedWorker(url) {
         log.push(url);
@@ -92,7 +91,7 @@ const CASES = [
     // iPads
     ['iPad Safari', {ua: MAC_WEBKIT + ' Version/26.2 Safari/605.1.15', navigator: {standalone: false, maxTouchPoints: 5}}, 'ios 26.2, safari 26.2, webKit 605.1.15, tablet'],
     ['iPad app WKWebView', {ua: MAC_WEBKIT, navigator: {standalone: false, maxTouchPoints: 5}}, 'ios, safari, webKit 605.1.15, tablet, webview'],
-    ['macOS app WKWebView', {ua: MAC_WEBKIT, navigator: {maxTouchPoints: 0}}, 'macos, unknown, webKit 605.1.15, desktop'],
+    ['macOS app WKWebView', {ua: MAC_WEBKIT, navigator: {maxTouchPoints: 0}}, 'macos 10.15.7, unknown, webKit 605.1.15, desktop'],
 
     // "Desktop site" on Android
     ['desktop Linux', {ua: DESKTOP_SITE, hints: Object.assign({}, DESKTOP_SITE_HINTS, {platformVersion: '6.8.0'})}, 'linux, chrome 152.0.7499.40, blink 152.0.7499.40, desktop'],
@@ -119,7 +118,7 @@ const CASES = [
         report(name, read(kit), expected);
     }
 
-    // An override parses the string alone, and `reset` reads the environment again.
+    // An override, and back
     {
         const {kit, log} = load({ua: DESKTOP_SITE, globals: android, hints: DESKTOP_SITE_HINTS, original: {ua: ANDROID_PHONE, hints: {platformVersion: '16.0.0', model: 'Pixel 10'}}});
         report('desktop site before ready', read(kit), 'android, chrome 152.0.0.0, blink 152.0.0.0, tablet');
@@ -167,7 +166,7 @@ const CASES = [
         await old.ready;
         report('hints that are missing', JSON.stringify([old.highEntropyValues.fullVersionList, old.highEntropyValues.formFactors, old.highEntropyValues.platformVersion]), '[[],[],"10.0.0"]');
 
-        // An extension that rewrites the hints may answer with any type: every value is brought to the standard's.
+        // An extension may answer with any type.
         for (const [name, answer, shaped] of [
             ['a single value for a list', {formFactors: 'Desktop', brands: {brand: 'Chromium', version: '152'}}, {formFactors: ['Desktop'], brands: [{brand: 'Chromium', version: '152'}]}],
             ['names for brands', {brands: ['Chromium', '', null]}, {brands: [{brand: 'Chromium', version: ''}]}],
@@ -186,8 +185,8 @@ const CASES = [
 
         // macOS: Chrome 90 to 92 send underscores, and `10_15_7` for every macOS from 11 on.
         for (const [version, macOS, sent, shaped, os] of [
-            ['90.0.4430.212', '10_15_7', '10_15_7', '10.15.7', ''],
-            ['92.0.4515.159', '10_15_7', '10_15_7', '10.15.7', ''],
+            ['90.0.4430.212', '10_15_7', '10_15_7', '10.15.7', '10.15.7'],
+            ['92.0.4515.159', '10_15_7', '10_15_7', '10.15.7', '10.15.7'],
             ['92.0.4515.159', '10_14_6', '10_14_6', '10.14.6', '10.14.6'],
             ['92.0.4515.159', '10_15_6', '10_15_6', '10.15.6', '10.15.6'],
             ['93.0.4577.82', '10_15_7', '10.15.7', '10.15.7', '10.15.7'],
@@ -211,7 +210,7 @@ const CASES = [
         await entry.ready;
         report('a brand that throws when read', JSON.stringify(entry.highEntropyValues) + ' ' + read(entry), JSON.stringify(windows) + ' windows 11, chrome 152.0.7499.40, blink 152.0.7499.40, desktop');
 
-        // Chrome started with `--user-agent`: its own brands, an empty full list, and the version of the UA given.
+        // Chrome started with `--user-agent`: its own brands, an empty full list
         const replacedUA = load({ua: WINDOWS + ' Chrome/120.0.0.0 Safari/537.36', hints: {brands: brands(['Chromium', '159']), fullVersionList: [], mobile: false, platform: 'Windows', platformVersion: '', formFactors: [], model: ''}}).kit;
         await replacedUA.ready;
         report('an empty full list', read(replacedUA), 'windows 10, chrome 120.0.0.0, blink 120.0.0.0, desktop');
@@ -234,7 +233,7 @@ const CASES = [
             report('no hints: ' + name, String(none.highEntropyValues), 'null');
         }
 
-        // "Desktop site": the browser's own hints, whichever answer comes first.
+        // "Desktop site": whichever answer comes first
         const own = {brands: brands(['Chromium', '152']), fullVersionList: CHROME, mobile: true, platform: 'Android', platformVersion: '16.0.0', formFactors: ['Mobile'], model: 'Pixel 10'};
         const site = {ua: DESKTOP_SITE, globals: android, original: {ua: ANDROID_PHONE, hints: own}};
         for (const [name, wait] of [['page first', 0], ['worker first', 30]]) {
@@ -249,7 +248,7 @@ const CASES = [
             report('desktop site hints, ' + name, JSON.stringify(phone.highEntropyValues), JSON.stringify(own));
             report('desktop site values, ' + name, read(phone), 'android 16.0.0, chrome 152.0.7499.40, blink 152.0.7499.40, mobile');
         }
-        // An Android laptop: the page's hints are the real ones, so `ready` does not wait for a worker that never answers. With a value missing it does.
+        // An Android laptop does not wait for the worker, unless a value is missing.
         for (const [name, hints, waits] of [
             ['all told', own, false],
             ['no model', Object.assign({}, own, {model: ''}), true],
@@ -262,7 +261,7 @@ const CASES = [
             report('an Android laptop, ' + name, JSON.stringify(laptop.highEntropyValues), JSON.stringify(hints));
         }
 
-        // Overridden and set back while the first answers are still on their way: the values wait for the second, and for nothing else.
+        // Overridden and set back while the first answers are still on their way
         for (const [name, environment, delays] of [
             ['Windows, the first answer first', {ua: chrome}, [10, 25]],
             ['Windows, the first answer never', {ua: chrome}, [null, 10]],
@@ -296,7 +295,7 @@ const CASES = [
         }
     }
 
-    // The system's version by its fonts, where the UA and the hints leave it open. Widths as measured (web-launch-kit, `macos-14-15-26-2026-12-30`).
+    // The version by the system's fonts. Widths as measured.
     {
         const NAMES = {'Khmer Sangam MN': '\u17BE', 'Kefa': '\u1200', 'Tamil Sangam MN': '\uD804\uDC05', 'Euphemia UCAS': '\u15E8', 'Kokonor': '\u0F8D', 'Apple Symbols': '\uD801\uDC00'};
         const mac = (khmer, kefa, tamil, euphemia, kokonor, symbols, anusvara) => (font, text) => text === '\u0B82' ? anusvara : [khmer, kefa, tamil, euphemia, kokonor, symbols][Object.keys(NAMES).findIndex((name) => font.indexOf(name) >= 0 && NAMES[name] === text)];
@@ -355,8 +354,8 @@ const CASES = [
             ['Windows with a noise on every width', FIREFOX('162.0'), () => 900 + Math.random(), '10,1'],
             ['Windows with widths that are no number', FIREFOX('162.0'), () => NaN, '10,1'],
             ['Windows 8.1', 'Mozilla/5.0 (Windows NT 6.3; Win64; x64; rv:109.0) Gecko/20100101 Firefox/115.0', WINDOWS_10, '8.1,0'],
-            ['macOS that hides every font', FIREFOX_MAC, () => 31.77, ',1'],
-            ['macOS with a noise on every width', SAFARI, () => 45 + Math.random(), ',1'],
+            ['macOS that hides every font', FIREFOX_MAC, () => 31.77, '10.15,1'],
+            ['macOS with a noise on every width', SAFARI, () => 45 + Math.random(), '10.15.7,1'],
             ['macOS 10.15.6, as Safari 13 states it', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_6) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/13.1.2 Safari/605.1.15', MACS['10.15'], '10.15.6,1'],
             ['macOS 11, Safari 14.0', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_6) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/14.0.3 Safari/605.1.15', MACS['11'], '11,1'],
             ['macOS 10.15.6, Chrome 85', CHROME_MAC('85.0.4183.83').replace('10_15_7', '10_15_6'), MACS['11'], '10.15.6,0'],
@@ -372,24 +371,31 @@ const CASES = [
             report('fonts: ' + name, [kit.os.version, count.canvases].join(), expected);
         }
 
-        // The Client Hints come first, and nothing is measured while they are on their way.
+        // Fonts until the Client Hints are in, then a version in those.
         for (const [name, ua, hints, width, expected] of [
-            ['Chrome 93, macOS 10.15', CHROME_MAC('93.0.4577.82'), chromium('macOS', '10.15.7', '93'), MACS['26'], '10.15.7,10.15.7,0'],
-            ['Chrome 159, macOS 26', CHROME_MAC('159.0.0.0'), chromium('macOS', '26.3.0', '159'), MACS['15'], '10.15.7,26.3.0,0'],
-            ['Chrome 92, macOS 12', CHROME_MAC('92.0.4515.159'), chromium('macOS', '10_15_7', '92'), MACS['12'], '10.15.7,12,1'],
-            ['Chrome 92, macOS 10.15', CHROME_MAC('92.0.4515.159'), chromium('macOS', '10_15_7', '92'), MACS['10.15'], '10.15.7,10.15.7,1'],
-            ['Chrome 95, Windows 10', CHROME_WINDOWS('95.0.4638.54'), chromium('Windows', '10.0.0', '95'), WINDOWS_11, '10,10,0'],
-            ['Chrome 95, Windows 11', CHROME_WINDOWS('95.0.4638.54'), chromium('Windows', '14.0.0', '95'), WINDOWS_10, '10,11,0'],
-            ['Chrome 94, Windows 11', CHROME_WINDOWS('94.0.4606.81'), chromium('Windows', '10.0.0', '94'), WINDOWS_11, '10,11,1'],
-            ['Chrome 94, Windows 10', CHROME_WINDOWS('94.0.4606.81'), chromium('Windows', '10.0.0', '94'), WINDOWS_10, '10,10,1'],
-            ['Chrome 109, Windows 7', CHROME_WINDOWS('109.0.0.0'), chromium('Windows', '0.1.0', '109'), WINDOWS_10, '10,7,0'],
-            ['no version in the hints', CHROME_MAC('159.0.0.0'), chromium('macOS', '', '159'), MACS['26'], '10.15.7,26,1'],
+            ['Chrome 93, macOS 10.15', CHROME_MAC('93.0.4577.82'), chromium('macOS', '10.15.7', '93'), MACS['26'], '26,10.15.7,1,0'],
+            ['Chrome 159, macOS 26', CHROME_MAC('159.0.0.0'), chromium('macOS', '26.3.0', '159'), MACS['15'], '15,26.3.0,1,0'],
+            ['Chrome 92, macOS 12', CHROME_MAC('92.0.4515.159'), chromium('macOS', '10_15_7', '92'), MACS['12'], '12,12,1,1'],
+            ['Chrome 92, macOS 10.15', CHROME_MAC('92.0.4515.159'), chromium('macOS', '10_15_7', '92'), MACS['10.15'], '10.15.7,10.15.7,1,1'],
+            ['Chrome 95, Windows 10', CHROME_WINDOWS('95.0.4638.54'), chromium('Windows', '10.0.0', '95'), WINDOWS_11, '11,10,1,0'],
+            ['Chrome 95, Windows 11', CHROME_WINDOWS('95.0.4638.54'), chromium('Windows', '14.0.0', '95'), WINDOWS_10, '10,11,1,0'],
+            ['Chrome 94, Windows 11', CHROME_WINDOWS('94.0.4606.81'), chromium('Windows', '10.0.0', '94'), WINDOWS_11, '11,11,1,1'],
+            ['Chrome 94, Windows 10', CHROME_WINDOWS('94.0.4606.81'), chromium('Windows', '10.0.0', '94'), WINDOWS_10, '10,10,1,1'],
+            ['Chrome 109, Windows 7', CHROME_WINDOWS('109.0.0.0'), chromium('Windows', '0.1.0', '109'), WINDOWS_10, '10,7,1,0'],
+            ['no version in the hints', CHROME_MAC('159.0.0.0'), chromium('macOS', '', '159'), MACS['26'], '26,26,1,1'],
+            ['hints that tell, fonts that do not', CHROME_MAC('159.0.0.0'), chromium('macOS', '26.3.0', '159'), () => 31.77, '10.15.7,26.3.0,1,0'],
+            ['neither tells', CHROME_MAC('159.0.0.0'), chromium('macOS', '', '159'), () => 31.77, '10.15.7,10.15.7,1,1'],
         ]) {
             const {kit, count} = measured(width, {ua, hints});
             const early = kit.os;
             const first = early.version;
             await kit.ready;
-            report('hints, then fonts: ' + name, [first, kit.os.version, count.canvases].join(), expected);
+            // The last number is of a page that reads the version after `ready` alone.
+            const late = measured(width, {ua, hints});
+            await late.kit.ready;
+            const settled = late.kit.os.version;
+            report('fonts, then hints: ' + name, [first, kit.os.version, count.canvases, late.count.canvases].join(), expected);
+            report('the same without an early read: ' + name, settled, kit.os.version);
             report('an `os` from before the hints: ' + name, early.version, first);
         }
 
@@ -418,11 +424,11 @@ const CASES = [
         for (const [name, environment, expected] of [
             ['an iPad', {ua: MAC_WEBKIT + ' Version/26.2 Safari/605.1.15', navigator: {standalone: false, maxTouchPoints: 5}}, '26.2,0'],
             ['a worker, by OffscreenCanvas', {ua: SAFARI, globals: {document: undefined, OffscreenCanvas: function () { this.getContext = () => ({measureText(text) { return {width: MACS['15'](this.font, text)}; }}); }}}, '15,0'],
-            ['a worker without a canvas', {ua: SAFARI, globals: {document: undefined}}, ',0'],
-            ['a canvas without a context', {ua: SAFARI, globals: {document: {createElement: () => ({getContext: () => null})}}}, ',0'],
-            ['a canvas without `getContext`', {ua: SAFARI, globals: {document: {createElement: () => ({})}}}, ',0'],
-            ['a `getContext` that throws', {ua: SAFARI, globals: {document: {createElement: () => ({getContext: () => { throw new Error('getContext'); }})}}}, ',0'],
-            ['a font that throws', {ua: FIREFOX_MAC, globals: {document: {createElement: () => ({getContext: () => Object.defineProperty({measureText: () => ({width: 1})}, 'font', {set() { throw new Error('font'); }})})}}}, ',0'],
+            ['a worker without a canvas', {ua: SAFARI, globals: {document: undefined}}, '10.15.7,0'],
+            ['a canvas without a context', {ua: SAFARI, globals: {document: {createElement: () => ({getContext: () => null})}}}, '10.15.7,0'],
+            ['a canvas without `getContext`', {ua: SAFARI, globals: {document: {createElement: () => ({})}}}, '10.15.7,0'],
+            ['a `getContext` that throws', {ua: SAFARI, globals: {document: {createElement: () => ({getContext: () => { throw new Error('getContext'); }})}}}, '10.15.7,0'],
+            ['a font that throws', {ua: FIREFOX_MAC, globals: {document: {createElement: () => ({getContext: () => Object.defineProperty({measureText: () => ({width: 1})}, 'font', {set() { throw new Error('font'); }})})}}}, '10.15,0'],
             ['Windows without a canvas', {ua: FIREFOX('162.0'), globals: {document: undefined}}, '10,0'],
             ['no Promise', {ua: SAFARI, globals: {Promise: undefined}}, '26,1'],
         ]) {
@@ -431,10 +437,10 @@ const CASES = [
         }
     }
 
-    // A page that is not UTF-8 reads a letter outside ASCII as others. The minified file has them raw where the source has them escaped.
+    // A page that is not UTF-8 reads a letter outside ASCII as others.
     for (const [name, source] of [['the file', BUNDLE], ['the minified one', fs.readFileSync('dist/platform-kit.umd.min.js', 'utf8')]]) report('ASCII alone in ' + name, String(/^[\x00-\x7f]*$/.test(source)), 'true');
 
-    // Installed apps: every display mode of an app window, but not `fullscreen`, which a tab matches too.
+    // Installed apps
     for (const [mode, expected] of [['standalone', true], ['minimal-ui', true], ['window-controls-overlay', true], ['browser', false], ['fullscreen', false]]) {
         const matchMedia = (query) => ({matches: query.split(',').some((part) => part.trim() === '(display-mode: ' + mode + ')')});
         report('standalone in ' + mode, String(load({ua: WINDOWS + ' Chrome/152.0.0.0 Safari/537.36', globals: {matchMedia}}).kit.standalone), String(expected));

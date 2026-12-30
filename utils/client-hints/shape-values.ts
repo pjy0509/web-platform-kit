@@ -28,9 +28,6 @@ function shapePlatformVersion(value: unknown): string {
     return resolveUnderscoreVersion(shapeVersion(value));
 }
 
-/**
- * A single value counts as a list of one.
- */
 function shapeList(value: unknown): unknown[] {
     if (typeof value === 'undefined' || value === null) return [];
 
@@ -65,8 +62,7 @@ function shapeBrands(value: unknown): readonly HighEntropyBrand[] {
 }
 
 /**
- * Brings the answer to the types of the standard's `UADataValues`: an extension may send others.
- * What cannot be brought to them is left out.
+ * Brings the answer to the standard's types: an extension may send others.
  */
 export function shapeHighEntropyValues(values: UnknownRecord): HighEntropyValues {
     return Object.freeze({

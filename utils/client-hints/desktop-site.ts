@@ -38,9 +38,8 @@ function mergeOriginalUserAgent(original: OriginalUserAgent | null | undefined):
  * Reads the UA and Client Hints that "Desktop site" replaced.
  *
  * @remarks
- * Chromium and Firefox replace them per tab, and a shared worker belongs to no tab, so it still
- * gets the browser's own. Where there is no `SharedWorker` (Chrome 147, Samsung Internet 30 and
- * earlier) or the page's CSP blocks it, the version stays `''` and the device `'tablet'`.
+ * Chromium and Firefox replace them per tab, and a shared worker belongs to no tab. Without its
+ * answer the version stays `''` and the device `'tablet'`.
  */
 export function lookupOriginalUserAgent(): Promise<void> {
     const SharedWorkerConstructor: (new (url: string) => SharedWorkerLike) | undefined = GLOBAL.SharedWorker;

@@ -28,21 +28,19 @@ const PlatformKit: PlatformKitInstance = {
         });
     },
 
-    // Browser:     Safari (macOS, Windows), every browser and web view on iOS
-    // Version:     Safari 5.1 (WebKit 534), iOS 5
-    // Bug:         In strict mode a setter whose parameter has the setter's own name is a `SyntaxError`, "Cannot declare a parameter named 'userAgent' in strict mode", so the whole bundle does not load.
-    // Rationale:   Its parser declares the name of a setter inside the setter's own scope; from WebKit 536 (Safari 6) on it no longer does. So the parameter has a name of its own. Run on Safari 5.1.7 (refused before, loads now) and 7.1.8 (loads both); iOS 5 is from the source only.
+    // Browser:     Safari, all browsers on iOS
+    // Version:     Safari 5.1, iOS 5
+    // Bug:         In strict mode a setter whose parameter has the setter's own name is a `SyntaxError`.
+    // Rationale:   So the bundle would not load. Run on Safari 5.1.7 and 7.1.8; iOS 5 is from the source, not run.
     // Sources:     https://github.com/WebKit/WebKit/blob/safari-534.51-branch/Source/JavaScriptCore/parser/JSParser.cpp#L1588-L1597
-    //              https://github.com/WebKit/WebKit/blob/safari-536-branch/Source/JavaScriptCore/parser/Parser.cpp#L1205-L1229
     //              https://github.com/apple-oss-distributions/JavaScriptCore/blob/JavaScriptCore-903/parser/JSParser.cpp#L1301-L1312
-    //              Own runs of 2026-12-25 on BrowserStack, not published
     set userAgent(value: string) {
         if (state.userAgent === value) return;
 
         state.userAgent = value;
         invalidateCache();
 
-        // Client Hints describe the real environment, so they are only merged back in when the real UA is active. Re-requesting them for a custom UA is pure waste.
+        // Client Hints describe the real environment alone.
         ready = value === USER_AGENT ? refine() : resolvedThenable();
     },
 

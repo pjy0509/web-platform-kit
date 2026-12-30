@@ -159,5 +159,5 @@ for (const [name, ua, os, browser, engine, device, webview = false, app = null] 
 
 for (const [lhs, rhs, expected] of VERSIONS) report(`compareVersion('${lhs}', '${rhs}')`, String(kit.compareVersion(lhs, rhs)), String(expected));
 
-// Safari 5.1 refuses the whole bundle when a setter's parameter has the setter's own name in strict mode.
+// Safari 5.1 refuses such a setter in strict mode, and with it the whole bundle.
 report('no setter named like its parameter', (BUNDLE.match(/\bset\s+([\w$]+)\s*\(\s*\1\s*\)/g) || []).join(', '), '');

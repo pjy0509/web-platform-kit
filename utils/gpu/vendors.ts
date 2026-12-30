@@ -17,9 +17,6 @@ export function toGPUString(value: unknown): string {
     return typeof value === 'string' ? value : '';
 }
 
-/**
- * Maps a vendor or renderer string to a known vendor, or `null` when none is recognised.
- */
 export function matchGPUVendor(value: string): string | null {
     for (let i: number = 0; i < GPU_VENDOR_RESOLVER_MAP.length; i++) {
         if (GPU_VENDOR_RESOLVER_MAP[i][0].test(value)) return GPU_VENDOR_RESOLVER_MAP[i][1];

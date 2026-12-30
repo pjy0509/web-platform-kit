@@ -6,7 +6,7 @@ import path from 'path'
 
 const input = 'index.ts'
 const jsOutBase = 'dist/platform-kit.'
-// The same types twice: TypeScript reads a `.d.ts` in this `type: module` package as ESM, so `require` needs its own `.d.cts`.
+// TypeScript reads a `.d.ts` in this `type: module` package as ESM, so `require` needs its own `.d.cts`.
 const dtsOutFiles = ['dist/index.d.ts', 'dist/index.d.cts']
 const umdName = 'PlatformKit'
 
@@ -41,7 +41,7 @@ const jsBundles = formats.map((fmt) => {
 	return {
 		input,
 		plugins: [
-			// Only `dtsBundle` writes types; here every file under `utils/` would get its own.
+			// Only `dtsBundle` writes types.
 			typescript({tsconfig: './tsconfig.json', declaration: false, declarationDir: undefined, emitDeclarationOnly: false}),
 			json(),
 		],

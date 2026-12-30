@@ -119,5 +119,5 @@ export const NAVIGATOR: NavigatorLike | undefined = GLOBAL.navigator;
 export const USER_AGENT: string = typeof NAVIGATOR !== 'undefined' && NAVIGATOR !== null && typeof NAVIGATOR.userAgent === 'string' ? NAVIGATOR.userAgent : '';
 export const USER_AGENT_DATA: UserAgentData | undefined = typeof NAVIGATOR !== 'undefined' && NAVIGATOR !== null ? NAVIGATOR.userAgentData : undefined;
 
-// Android browsers send a desktop Linux UA for "Desktop site", which is on by default on many tablets. `window.orientation` exists in every Android browser and in no desktop one.
+// "Desktop site" sends a Linux desktop's UA, but only a mobile browser has `window.orientation`.
 export const ANDROID_DESKTOP_SITE: boolean = /\bx11; .*linux/i.test(USER_AGENT) && typeof GLOBAL.orientation !== 'undefined';

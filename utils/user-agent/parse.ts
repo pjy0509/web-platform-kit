@@ -1,4 +1,4 @@
-import {isRefining, isVersionOpen, resolveFontVersion} from "../font-version";
+import {isVersionOpen, resolveFontVersion} from "../font-version";
 import {ParsedCache, state} from "../state";
 import {Engines, NameVersionPair, OS} from "../types";
 import {parseBrowser} from "./browser";
@@ -13,7 +13,7 @@ export function getParsedCache(): ParsedCache {
 
     state.parsedCache = {
         userAgent: state.userAgent,
-        os: !isRefining() && isVersionOpen(os, engine) ? {
+        os: isVersionOpen(os, engine) ? {
             name: os.name,
             // Measured on the first read, not at import: it holds the page up.
             get version(): string {

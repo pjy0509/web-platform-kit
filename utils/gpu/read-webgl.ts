@@ -16,7 +16,7 @@ export function readWebGL(): { vendor: string; renderer: string } {
 
         if (gl === null || typeof gl.getParameter !== 'function') return {vendor: '', renderer: ''};
 
-        // Chromium is retiring the extension and already returns the unmasked strings from VENDOR / RENDERER, so those are the fallback.
+        // Chromium is retiring the extension: VENDOR and RENDERER already have the same strings there.
         const info: WebGLDebugRendererInfoLike | null = gl.getExtension('WEBGL_debug_renderer_info') as WebGLDebugRendererInfoLike | null;
         let vendor: string = '';
         let renderer: string = '';
@@ -33,7 +33,7 @@ export function readWebGL(): { vendor: string; renderer: string } {
     } catch (_: unknown) {
         return {vendor: '', renderer: ''};
     } finally {
-        // Browsers cap live WebGL contexts (~16); give this one back instead of waiting for GC.
+        // Browsers cap live WebGL contexts at about 16.
         try {
             if (gl !== null) {
                 const lose: WebGLLoseContextLike | null = gl.getExtension('WEBGL_lose_context') as WebGLLoseContextLike | null;
@@ -46,7 +46,7 @@ export function readWebGL(): { vendor: string; renderer: string } {
 }
 
 export function resolveWebGLVendor(vendor: string, renderer: string): string {
-    // The renderer usually names the silicon (`ANGLE (NVIDIA, …)`, `Adreno (TM) 650`) while the vendor is often the browser's (`Google Inc. (NVIDIA)`, `WebKit`), so the renderer is asked first.
+    // The renderer usually names the chip, the vendor often the browser (`Google Inc. (NVIDIA)`, `WebKit`).
     const fromRenderer: string | null = matchGPUVendor(renderer);
 
     if (fromRenderer !== null) return fromRenderer;

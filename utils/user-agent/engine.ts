@@ -6,11 +6,16 @@ import {Engines, NameVersionPair} from "../types";
 const ENGINE_RESOLVER_MAP: [RegExp, Engines, VersionResolver?][] = [
     // EdgeHTML
     [/windows.+ edge\/([\w.]+)/i, 'edgeHtml'],
-    // Trident in Internet Explorer Mobile 11, which goes on `like iPhone … AppleWebKit/537`, some with `Chrome/32`
+    // Trident in Internet Explorer Mobile 11, whose UA names `AppleWebKit/537` too, some `Chrome/32`
     [/^(?=.*iemobile).*?trident\/([\w.]+)(?![\w.]).+webkit\//i, 'trident'],
     // ArkWeb
     [/arkweb\/([\w.]+)/i, 'arkWeb'],
     // Blink
+    // Browser:     Chrome
+    // Version:     27
+    // Bug:         Its UA says `AppleWebKit/537.36` like Blink's, but it runs on WebKit.
+    // Rationale:   Blink came with 28. From MDN's data, not run.
+    // Sources:     https://github.com/mdn/browser-compat-data/blob/v8.1.14/browsers/chrome.json
     [/webkit\/537\.36.+chrome\/(?!27)([\w.]+)/i, 'blink'],
     // Presto
     [/presto\/([\w.]+)/i, 'presto'],

@@ -26,9 +26,9 @@ const BROWSER_RESOLVER_MAP: [RegExp, Browsers, VersionResolver?][] = [
     // Opera Webkit
     [/\bopr\/([\w.]+)/i, 'opera'],
 
-    // Internet Explorer Mobile 6 by its own number: `MSIE 6.0; Windows CE; IEMobile 8.12; MSIEMobile 6.0`
+    // Internet Explorer Mobile 6: `MSIE 6.0; Windows CE; IEMobile 8.12; MSIEMobile 6.0`
     [/\bmsiemobile[\/ ]*(\d{1,2}\.\d+)/i, 'ie'],
-    // Internet Explorer Mobile, whose `MSIE` can be older: `MSIE 6.0; Windows CE; IEMobile 7.11`. A Qt browser on VxWorks says `like … IEMobile 6.12`
+    // Internet Explorer Mobile, whose `MSIE` can be older. A Qt browser on VxWorks says `like … IEMobile 6.12`
     [/^(?!.*vxworks).*?\biemobile[\/ ]*(\d{1,2}\.\d+)/i, 'ie'],
     // Internet Explorer
     [/(?:ms|\()ie ([\w.]+)/i, 'ie'],
@@ -64,7 +64,7 @@ const BROWSER_RESOLVER_MAP: [RegExp, Browsers, VersionResolver?][] = [
     // Chrome
     [/chrome\/v?([\w.]+)/i, 'chrome'],
 
-    // Samsung TV browsers (`TV Safari/`, `SmartTV Safari/`) are not Safari, whatever their `Version/` says
+    // Samsung TV browsers are not Safari, whatever their `Version/` says
     [/tv safari\//i, 'unknown', ''],
 
     // Safari Mobile
@@ -86,7 +86,11 @@ const BROWSER_RESOLVER_MAP: [RegExp, Browsers, VersionResolver?][] = [
     [/firefox\/([\w.]+)/i, 'firefox'],
 ];
 
-// Safari 1 and 2 state no `Version/`. WebKit builds per MDN browser-compat-data: Safari 1 is 85, Safari 2 is 412.
+// Browser:     Safari
+// Version:     v < 3
+// Bug:         The UA states no `Version/`, only WebKit's build.
+// Rationale:   Safari 1 is build 85, 2 is 412 and 3 is 523. From MDN's data, not run.
+// Sources:     https://github.com/mdn/browser-compat-data/blob/v8.1.14/browsers/safari.json
 function resolveOldSafariVersion(string: string | undefined): string {
     if (typeof string === 'undefined') return '';
 

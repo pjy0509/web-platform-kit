@@ -1,4 +1,4 @@
-// Phones that unfold to a tablet-sized screen; unfolded, Chrome drops `Mobile` from their UA. Models from Google Play's supported device list.
+// Unfolded, Chrome drops `Mobile` from their UA. Models from Google Play's supported device list.
 const FOLDABLE_MODEL_PATTERNS: RegExp[] = [
     // Google Pixel Fold, motorola razr fold
     /\bfold\b/i,

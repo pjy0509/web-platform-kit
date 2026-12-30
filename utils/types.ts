@@ -1,16 +1,9 @@
 /**
  * User-agent & platform detector for the current environment.
  *
- * Parses OS, browser, engine, and device from the UA string, then refines the
- * result with User-Agent Client Hints (high-entropy) where available. Also exposes
- * WebView / PWA / Node detection and a version-comparison helper.
- *
  * @remarks
- * Detection is best-effort — user agents are spoofable and inconsistent across
- * vendors. On Chromium, the most accurate versions come from Client Hints, which
- * resolve asynchronously; await {@link PlatformKitInstance.ready} before reading
- * for best accuracy. State is shared: setting {@link PlatformKitInstance.userAgent}
- * changes detection globally for every reader.
+ * Detection is best-effort: a UA can be spoofed. On Chromium the most accurate versions come from
+ * Client Hints: await {@link PlatformKitInstance.ready} first.
  *
  * @example
  * ```ts
@@ -27,107 +20,72 @@ export interface PlatformKitInstance {
     readonly version: string;
 
     /**
-     * Resolves once the asynchronous User-Agent Client Hints have merged in.
+     * Resolves once the User-Agent Client Hints have merged in, at once where there are none.
      *
      * @remarks
-     * Before this settles, `os` / `browser` / `engine` / `device` return values parsed from
-     * the UA string alone. On non-Chromium browsers and on pages served over plain HTTP it
-     * resolves immediately, since Client Hints are unavailable there. On Android with "Desktop
-     * site" on, it also waits, for up to 1 second, for the browser's original UA (see
-     * {@link PlatformKitInstance.os}). Re-created whenever `userAgent` is set.
+     * Until then the values come from the UA string, and the version of macOS and of Windows 10 or 11
+     * from the system's fonts. On Android with "Desktop site" on it can take up to 1 second. Re-created
+     * whenever `userAgent` is set.
      */
     get ready(): Promise<void>;
 
     /**
      * Callback form of {@link PlatformKitInstance.ready}.
      *
-     * @param callback - Invoked once Client Hints have merged in.
-     *
      * @remarks
-     * Prefer `ready` on modern engines. This exists for environments without `Promise`
-     * (IE, old WebKit), where `ready` hands out a `then`-able stand-in that cannot be
-     * `await`ed. There the callback runs synchronously, since there is nothing to wait for.
+     * For environments without `Promise` (IE, old WebKit), where `ready` cannot be `await`ed. There the
+     * callback runs synchronously.
      */
     whenReady(callback: () => void): void;
 
     /**
      * Overrides the UA string to parse an arbitrary user agent.
      *
-     * @param userAgent - The UA string to parse from.
-     *
      * @remarks
-     * This is shared singleton state — the override changes detection for every reader,
-     * not just the next call. Parsing a custom UA is purely string-based (no Client
-     * Hints merge). Restore the original if other code relies on the real environment.
+     * Changes detection for every reader until {@link PlatformKitInstance.reset} is called. Only the string is
+     * parsed: no Client Hints, no fonts.
      */
     set userAgent(userAgent: string);
 
     /**
-     * Restores detection to the real environment's user agent.
-     *
-     * @remarks
-     * Undoes a {@link PlatformKitInstance.userAgent} override and re-runs the Client Hints
-     * merge. A no-op when no override is active.
+     * Undoes a {@link PlatformKitInstance.userAgent} override and merges the Client Hints again.
      */
     reset(): void;
 
     /**
-     * The UA string currently used for detection (the real environment's, or an override).
+     * The UA string used for detection: the real one, or an override.
      */
     get userAgent(): string;
 
     /**
-     * The User-Agent Client Hints the browser sent, or `null` where there are none.
+     * The User-Agent Client Hints the browser sent, as a frozen snapshot, or `null` where there are none.
      *
      * @remarks
-     * Filled once {@link PlatformKitInstance.ready} settles. Stays `null` in browsers without
-     * Client Hints, on pages served over plain HTTP, and while `userAgent` is overridden. Each
-     * read returns a frozen snapshot and asks the browser for nothing. A value of another type than
-     * the standard's is brought to it.
-     *
-     * `platformVersion` is not the Windows version: use {@link PlatformKitInstance.os} for that.
-     * With "Desktop site" on, Android's own values are read from a `SharedWorker`; where that is
-     * unavailable these are the replaced ones (`platform` `'Linux'`, an empty `model`).
+     * `null` until {@link PlatformKitInstance.ready} settles too, and while `userAgent` is overridden. For the
+     * Windows version use {@link PlatformKitInstance.os}, not `platformVersion`. With "Desktop site" on these are
+     * Android's own values where `SharedWorker` is available, else a desktop's.
      */
     get highEntropyValues(): HighEntropyValues | null;
 
     /**
-     * The detected operating system as a `{ name, version }` pair.
+     * The operating system: `'windows'`, `'macos'`, `'android'`, `'ios'`, `'linux'` or `'unknown'`.
      *
      * @remarks
-     * `name` is one of `'windows'`, `'macos'`, `'android'`, `'ios'`, `'linux'`, or `'unknown'`.
-     * Linux-based platforms (ChromeOS, Tizen, webOS, KaiOS…) report `'linux'` with an empty
-     * version, since their own version numbers are not Linux versions.
-     * On the real UA, iPadOS sending a macOS UA is re-classified to `'ios'` when
-     * `navigator.standalone` exists and `maxTouchPoints > 2`; its version is Safari's
-     * `Version/` value, or `''` where the UA states none.
-     * Android browsers send a Linux desktop UA when "Desktop site" is on, which is the default
-     * on many tablets. The real UA is then re-classified to `'android'` when `window.orientation`
-     * exists; the version is read from a `SharedWorker`, which still gets the browser's own UA,
-     * and stays `''` where that is unavailable (Chrome 147, Samsung Internet 30 and earlier, or
-     * a CSP that blocks `blob:` workers).
-     * On Chromium, Client Hints give Windows as `'7'`, `'8'`, `'8.1'`, `'10'` or `'11'`.
-     * Without Client Hints the system's fonts tell macOS from 10.15 on and Windows 10 or 11, on the
-     * first read of `version`, which can take nearly a second. They give the major version alone
-     * (`'15'`, `'26'`). A macOS they do not tell is `''`, such a Windows `'10'`.
+     * `version` is `''` where it is not known, and on Linux-based platforms (ChromeOS, Tizen, webOS).
+     * Where the UA and Client Hints leave the version of macOS or Windows open, its first read measures
+     * the system's fonts, which can take nearly a second. They give the major version alone (`'15'`,
+     * `'26'`); what they do not tell stays the UA's (`'10.15.7'`, `'10'`).
      */
     get os(): NameVersionPair<OS>;
 
     /**
-     * The detected browser as a `{ name, version }` pair.
-     *
-     * @remarks
-     * `name` is one of `'chrome'`, `'safari'`, `'edge'`, `'firefox'`, `'opera'`,
-     * `'ie'`, `'samsung'`, or `'unknown'`.
+     * The browser: `'chrome'`, `'safari'`, `'edge'`, `'firefox'`, `'opera'`, `'ie'`, `'samsung'` or
+     * `'unknown'`.
      */
     get browser(): NameVersionPair<Browsers>;
 
     /**
-     * The detected rendering engine as a `{ name, version }` pair.
-     *
-     * @remarks
-     * `name` covers `'blink'`, `'webKit'`, `'gecko'`, `'presto'`, `'trident'`,
-     * `'edgeHtml'`, `'arkWeb'`, and others, or `'unknown'`.
+     * The rendering engine, e.g. `'blink'`, `'webKit'`, `'gecko'`, or `'unknown'`.
      */
     get engine(): NameVersionPair<Engines>;
 
@@ -135,39 +93,26 @@ export interface PlatformKitInstance {
      * The device form factor: `'mobile'`, `'tablet'`, `'desktop'`, or `'unknown'`.
      *
      * @remarks
-     * Prefers the Client Hints `formFactors` signal when the real UA is active. Otherwise
-     * iOS is split by the `iPad` marker and Android by the presence of the `Mobile` token,
-     * which tablets omit. A UA that names Windows Phone is `'mobile'`. `mobile: false` on
-     * its own is not treated as desktop, since it cannot distinguish a tablet from one.
-     * Chrome treats an unfolded foldable as a tablet, so foldables are recognised by their model,
-     * from Client Hints or the UA, and are always `'mobile'`. Where neither states the model
-     * (Firefox, or a page served over plain HTTP), an unfolded one can read as `'tablet'`.
-     * With "Desktop site" on, an Android device is `'tablet'` unless its original UA says
-     * otherwise.
+     * Known foldables are `'mobile'`, folded or not. Without their model (Firefox, plain HTTP) an
+     * unfolded one can read as `'tablet'`. With "Desktop site" on, an Android device is `'tablet'` unless
+     * its original UA says otherwise.
      */
     get device(): Devices;
 
     /**
-     * Whether the current context appears to be an embedded web view.
+     * Whether the page runs in an embedded web view, an in-app browser or Electron.
      *
      * @remarks
-     * Detected from explicit host signals: the Android `wv` token, the legacy
-     * `Version/x Chrome/y` pairing, an `Electron/` token, an iOS UA (or an iPad's macOS one)
-     * carrying no `Safari` token, or any recognised {@link PlatformKitInstance.inAppBrowser}.
-     * UC Browser, QQ Browser, MIUI Browser, HeyTap Browser and Quark can send such a UA too; told
-     * by name, they are not web views, unless the UA has the `wv` token.
+     * UC Browser, QQ Browser, MIUI Browser, HeyTap Browser and Quark can send a web view's UA. They are
+     * `false`, unless it has the `wv` token.
      */
     get webview(): boolean;
 
     /**
-     * Which in-app browser is hosting the page, or `null` when it is not one.
+     * The in-app browser the page runs in, e.g. `'kakaotalk'`, or `null`.
      *
      * @remarks
-     * These are the messenger and social apps that render pages in their own embedded
-     * browser, where features such as file upload, downloads and `window.open` routinely
-     * behave differently from the platform browser. On iOS
-     * {@link PlatformKitInstance.browser} reports `'safari'` for them, without a version where
-     * the UA states none — this property tells you which app is actually in front of the user.
+     * On iOS {@link PlatformKitInstance.browser} is `'safari'` there, without a version where the UA states none.
      */
     get inAppBrowser(): InAppBrowsers | null;
 
@@ -180,48 +125,35 @@ export interface PlatformKitInstance {
      * Whether the page is running as an installed PWA.
      *
      * @remarks
-     * On iOS this reads `navigator.standalone`; elsewhere it checks the `display-mode` media
-     * feature for `standalone`, `minimal-ui` and `window-controls-overlay`. `fullscreen` is not
-     * included, since an ordinary tab matches it after `requestFullscreen()`.
+     * `minimal-ui` and `window-controls-overlay` count too. `fullscreen` does not: a tab matches it after
+     * `requestFullscreen()`.
      */
     get standalone(): boolean;
 
     /**
-     * The graphics adapter, as far as the browser is willing to describe it.
+     * The graphics adapter, as far as the browser describes it, whatever `userAgent` is set to.
      *
      * @remarks
-     * Nothing GPU-related runs at import. The first read of `gpu` (or `gpuReady`) creates a
-     * throw-away WebGL context, reads its renderer synchronously and releases it, then asks
-     * WebGPU for its adapter in the background; read again after
-     * {@link PlatformKitInstance.gpuReady} settles for the merged result. Each read returns a
-     * frozen snapshot.
-     *
-     * Browsers deliberately coarsen this: Safari reports `'Apple GPU'`, Firefox a bucketed
-     * model, and Chromium's WebGPU leaves `device` / `description` empty. Unknown fields are
-     * `''`. The browser's default adapter is requested. This describes the real hardware, so a
-     * {@link PlatformKitInstance.userAgent} override does not affect it.
+     * Nothing runs at import. The first read asks WebGL at once and WebGPU in the background: read again
+     * after {@link PlatformKitInstance.gpuReady} settles. Each read returns a frozen snapshot. Browsers keep it
+     * coarse: Safari says `'Apple GPU'`, Firefox a bucketed model.
      */
     get gpu(): GPU;
 
     /**
-     * Resolves once the WebGPU adapter lookup behind {@link PlatformKitInstance.gpu} has
-     * settled, failed, or timed out (after 2 seconds). Starts the lookup if `gpu` has not been
-     * read yet. Never rejects.
+     * Resolves once the lookup behind {@link PlatformKitInstance.gpu} has ended, after 2 seconds at most. Starts it
+     * if `gpu` has not been read yet. Never rejects.
      */
     get gpuReady(): Promise<void>;
 
     /**
-     * Compares two dotted version strings numerically.
+     * Compares two dotted version strings as numbers, segment by segment.
      *
-     * @param lhs - The left-hand version (e.g. `'17.4'`).
-     * @param rhs - The right-hand version (e.g. `'15.0'`).
      * @returns `1` if `lhs > rhs`, `-1` if `lhs < rhs`, `0` if equal.
      *
      * @remarks
-     * Compares segment by segment as integers, treating missing segments as `0`
-     * (so `'15'` equals `'15.0'`). A segment that is not a number is also `0`, so an unknown
-     * version (`''`) is lower than any known one, and so are Windows names such as `'XP'` or
-     * `'Vista'`. Compare within a single OS's numeric versions.
+     * What is missing or not a number counts as `0`: `'15'` equals `'15.0'`, `''` and `'XP'` are the
+     * lowest. Compare within one OS's numbers: Windows `'98'` and `'2000'` are above `'11'`.
      */
     compareVersion(lhs: string, rhs: string): -1 | 0 | 1;
 }
