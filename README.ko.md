@@ -9,6 +9,7 @@
 IE 9까지 동작하는 TypeScript User-Agent·플랫폼 감지 라이브러리입니다.
 
 - UA 문자열에서 OS, 브라우저, 엔진, 디바이스 형태를 파싱합니다. Chromium에서는 User-Agent Client Hints로 결과를 보정합니다.
+- Client Hints를 사용할 수 없으면 macOS와 Windows 10, 11의 버전을 시스템 글꼴로 감지합니다.
 - 인앱 브라우저, 웹뷰, 설치된 PWA, Node를 감지합니다.
 - WebGL과 WebGPU에서 GPU 정보를 조회합니다.
 - 점으로 구분된 버전 문자열을 비교합니다.
@@ -45,7 +46,7 @@ npm install web-platform-kit
 | `Browsers` | `'unknown' \| 'chrome' \| 'safari' \| 'edge' \| 'firefox' \| 'opera' \| 'ie' \| 'samsung'` |
 | `Engines` | `'unknown' \| 'blink' \| 'webKit' \| 'gecko' \| 'presto' \| 'trident' \| 'edgeHtml' \| 'arkWeb' \| 'netFront' \| 'khtml' \| 'tasman'` |
 | `Devices` | `'unknown' \| 'mobile' \| 'tablet' \| 'desktop'` |
-| `InAppBrowsers` | `'kakaotalk' \| 'line' \| 'instagram' \| 'facebook' \| 'naver' \| 'daum' \| 'band' \| 'wechat' \| 'twitter' \| 'tiktok' \| 'threads' \| 'linkedin' \| 'snapchat' \| 'google'` |
+| `InAppBrowsers` | `'kakaotalk' \| 'line' \| 'instagram' \| 'facebook' \| 'naver' \| 'daum' \| 'band' \| 'wechat' \| 'twitter' \| 'tiktok' \| 'threads' \| 'linkedin' \| 'snapchat' \| 'google' \| 'whatsapp' \| 'bing' \| 'alipay' \| 'zalo' \| 'klarna' \| 'kakaostory'` |
 | `NameVersionPair<T>` | `{ name: T, version: string }` · 알 수 없는 `version`은 `''` |
 | `HighEntropyValues` | [Client Hints](#client-hints) 참조 |
 | `HighEntropyBrand` | `{ brand: string, version: string }` |
@@ -134,7 +135,13 @@ Client Hints로 보정하는 값은 다음과 같습니다.
 - macOS, Android 버전(`'15.1.0'`, `'14.0.0'` 형식)
 - 디바이스 형태
 
-Client Hints가 없으면 Windows 11은 `'10'`으로 감지됩니다. Windows 10과 11의 UA 문자열은 모두 `Windows NT 10.0`입니다. macOS 11 이상은 Safari에서 `'10.15.7'`, Firefox에서 `'10.15'`로 감지됩니다.
+Safari, Firefox, HTTP 페이지에서는 Client Hints를 사용할 수 없습니다. macOS 11 이상의 UA 문자열은 대부분 macOS 10.15와 같고, Windows 11의 UA 문자열은 Windows 10과 같습니다. 이때 `os.version`은 시스템 글꼴의 너비를 canvas로 측정해 감지합니다.
+
+- 주 버전만 반환합니다. macOS는 `'11'`–`'15'`, `'26'`, `'27'`, Windows는 `'10'`, `'11'`입니다. macOS 10.15는 UA 문자열의 버전을 그대로 반환합니다.
+- `os.version`에 처음 접근할 때 한 번만 측정합니다. 환경에 따라 1초 가까이 걸릴 수 있습니다. import할 때는 측정하지 않습니다.
+- 감지하지 못하면 macOS는 `''`, Windows는 `'10'`입니다. canvas가 없는 워커, 글꼴을 숨기는 브라우저, Windows 11의 Firefox 61 이하가 이에 해당합니다.
+- macOS 11.0–11.6.1은 10.15로 감지될 수 있습니다.
+- Chrome 90–92(macOS)와 Chrome 90–94(Windows)에서는 Client Hints가 있어도 `ready` 이후에 글꼴로 감지합니다.
 
 `highEntropyValues`는 브라우저가 보낸 Client Hints입니다.
 
@@ -157,7 +164,7 @@ PlatformKit.highEntropyValues
 
 ## 다른 UA 문자열 파싱
 
-`userAgent`에 문자열을 지정하면 해당 문자열만으로 파싱합니다. Client Hints 보정과 iPadOS 재분류는 적용되지 않고, `ready`는 바로 이행됩니다.
+`userAgent`에 문자열을 지정하면 해당 문자열만으로 파싱합니다. Client Hints 보정, 글꼴로 버전 감지, iPadOS 재분류는 적용되지 않고, `ready`는 바로 이행됩니다.
 
 ```js
 PlatformKit.userAgent = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) ' +
@@ -186,6 +193,8 @@ PlatformKit.inAppBrowser // 'kakaotalk'
   - `Safari` 토큰이 없는 iPhone, iPad, iPod UA
   - `Safari` 토큰이 없는 iPad 앱의 macOS UA
   - 인앱 브라우저
+- UC 브라우저, QQ 브라우저, MIUI 브라우저, HeyTap 브라우저, Quark의 UA는 웹뷰의 UA와 형식이 같을 수 있습니다. 브라우저 이름으로 구분하며, `wv` 토큰이 없으면 `webview`는 `false`입니다.
+- iOS의 Bing 앱은 구분하지 않습니다. `inAppBrowser`는 `null`입니다.
 
 ## GPU
 
@@ -236,7 +245,8 @@ PlatformKit.gpu.architecture // 'metal-3'
 - `device`는 Client Hints의 디바이스 형태를 먼저 사용합니다. Client Hints가 없거나 Android에서 `Desktop`이면 다음과 같습니다.
   - iOS: iPad 또는 Macintosh UA는 `tablet`, 나머지는 `mobile`
   - Android: `Mobile` 토큰이 있으면 `mobile`, 없으면 `tablet`
-  - Windows, macOS: `desktop`
+  - Windows: UA에 `Windows Phone`, `Windows Mobile`, `IEMobile`이 있으면 `mobile`, 없으면 `desktop`
+  - macOS: `desktop`
 
   Client Hints의 `mobile: false`만으로는 값을 정하지 않습니다.
 
@@ -246,9 +256,10 @@ PlatformKit.gpu.architecture // 'metal-3'
 
 | 기능 | 지원 브라우저 | 미지원 시 |
 | --- | --- | --- |
-| Client Hints | Chrome 90, Edge 90, Opera 76 | UA 문자열만 사용 · `highEntropyValues`는 `null` |
+| Client Hints | Chrome 90, Edge 90, Opera 76 | UA 문자열과 시스템 글꼴 사용 · `highEntropyValues`는 `null` |
 | `Promise`(`ready`, `gpuReady`) | Chrome 32, Edge 12, Firefox 29, Safari 8 | `then`, `catch`, `finally`만 있는 객체 · 콜백 바로 실행 |
 | `SharedWorker`(Android '데스크톱 사이트'의 `os.version`, `device`, `highEntropyValues`) | Chrome 148, Samsung Internet 31, Firefox 33 | `''`, `tablet`, 데스크톱 값 |
+| `OffscreenCanvas`(워커에서 글꼴로 감지하는 `os.version`) | Chrome 69, Edge 79, Firefox 105, Safari 16.4 | macOS는 `''`, Windows는 `'10'` |
 | `display-mode` 미디어 쿼리(iOS 외 `standalone`) | Chrome 42, Edge 79, Firefox 47, Safari 13 | `false` |
 | WebGL(`gpu.vendor`, `gpu.renderer`) | Chrome 9, Firefox 4, Safari 5.1, IE 11 | `''` |
 | WebGPU(`gpu.architecture`, `gpu.device`, `gpu.description`) | Chrome 113, Edge 113, Safari 26, Firefox 141(Windows), 147(Apple Silicon macOS) | `''` |

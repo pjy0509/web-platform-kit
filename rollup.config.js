@@ -41,7 +41,8 @@ const jsBundles = formats.map((fmt) => {
 	return {
 		input,
 		plugins: [
-			typescript({tsconfig: './tsconfig.json'}),
+			// Only `dtsBundle` writes types; here every file under `utils/` would get its own.
+			typescript({tsconfig: './tsconfig.json', declaration: false, declarationDir: undefined, emitDeclarationOnly: false}),
 			json(),
 		],
 		output: outputs,

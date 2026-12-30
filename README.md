@@ -9,6 +9,7 @@
 A TypeScript user-agent and platform detection library that runs down to IE 9.
 
 - Parses the OS, browser, engine and device form factor from the UA string, refined with User-Agent Client Hints on Chromium.
+- Without Client Hints, detects the version of macOS and of Windows 10 and 11 from the system's fonts.
 - Detects in-app browsers, WebViews, installed PWAs and Node.
 - Reads GPU details from WebGL and WebGPU.
 - Compares dotted version strings.
@@ -45,7 +46,7 @@ npm install web-platform-kit
 | `Browsers` | `'unknown' \| 'chrome' \| 'safari' \| 'edge' \| 'firefox' \| 'opera' \| 'ie' \| 'samsung'` |
 | `Engines` | `'unknown' \| 'blink' \| 'webKit' \| 'gecko' \| 'presto' \| 'trident' \| 'edgeHtml' \| 'arkWeb' \| 'netFront' \| 'khtml' \| 'tasman'` |
 | `Devices` | `'unknown' \| 'mobile' \| 'tablet' \| 'desktop'` |
-| `InAppBrowsers` | `'kakaotalk' \| 'line' \| 'instagram' \| 'facebook' \| 'naver' \| 'daum' \| 'band' \| 'wechat' \| 'twitter' \| 'tiktok' \| 'threads' \| 'linkedin' \| 'snapchat' \| 'google'` |
+| `InAppBrowsers` | `'kakaotalk' \| 'line' \| 'instagram' \| 'facebook' \| 'naver' \| 'daum' \| 'band' \| 'wechat' \| 'twitter' \| 'tiktok' \| 'threads' \| 'linkedin' \| 'snapchat' \| 'google' \| 'whatsapp' \| 'bing' \| 'alipay' \| 'zalo' \| 'klarna' \| 'kakaostory'` |
 | `NameVersionPair<T>` | `{ name: T, version: string }` · an unknown `version` is `''` |
 | `HighEntropyValues` | See [Client Hints](#client-hints) |
 | `HighEntropyBrand` | `{ brand: string, version: string }` |
@@ -134,7 +135,13 @@ Client Hints refine these values:
 - the macOS and Android versions, in the form `'15.1.0'`, `'14.0.0'`
 - the device form factor
 
-Without Client Hints, Windows 11 reads `'10'`. The UA string of both Windows 10 and 11 is `Windows NT 10.0`. Every macOS from 11 on reads `'10.15.7'` in Safari and `'10.15'` in Firefox.
+Client Hints are not available in Safari, in Firefox and on HTTP pages. The UA string of macOS 11 and later is mostly that of macOS 10.15, and the UA string of Windows 11 is that of Windows 10. There, `os.version` is detected by measuring the system's fonts on a canvas.
+
+- It is the major version only: `'11'`–`'15'`, `'26'` and `'27'` for macOS, `'10'` and `'11'` for Windows. On macOS 10.15 it is the version of the UA string.
+- The fonts are measured once, on the first access to `os.version`. This can take nearly a second, depending on the environment. Nothing is measured at import.
+- Where it cannot be detected, it is `''` on macOS and `'10'` on Windows. This applies to workers without a canvas, browsers that hide fonts, and Firefox 61 and earlier on Windows 11.
+- macOS 11.0–11.6.1 can be detected as 10.15.
+- In Chrome 90–92 (macOS) and Chrome 90–94 (Windows), the fonts are used after `ready` even with Client Hints.
 
 `highEntropyValues` holds the hints the browser sent.
 
@@ -157,7 +164,7 @@ On engines without `Promise` (IE 9–11 and others), `ready` is an object with o
 
 ## Parsing another UA string
 
-Setting `userAgent` parses that string alone. Client Hints and the iPadOS re-classification do not apply, and `ready` resolves at once.
+Setting `userAgent` parses that string alone. Client Hints, version detection by fonts and the iPadOS re-classification do not apply, and `ready` resolves at once.
 
 ```js
 PlatformKit.userAgent = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) ' +
@@ -186,6 +193,8 @@ PlatformKit.inAppBrowser // 'kakaotalk'
   - an iPhone, iPad or iPod UA without a `Safari` token
   - the macOS UA of an iPad app, which has no `Safari` token
   - any in-app browser
+- The UA of UC Browser, QQ Browser, MIUI Browser, HeyTap Browser and Quark can have the same form as a web view's. They are told by name, and without a `wv` token their `webview` is `false`.
+- The Bing app on iOS is not told apart. Its `inAppBrowser` is `null`.
 
 ## GPU
 
@@ -236,7 +245,8 @@ PlatformKit.gpu.architecture // 'metal-3'
 - **`device`** takes the Client Hints form factor first. Without it, or when it is `Desktop` on Android:
   - iOS: `tablet` for an iPad or Macintosh UA, `mobile` otherwise
   - Android: `mobile` with a `Mobile` token, `tablet` without
-  - Windows, macOS: `desktop`
+  - Windows: `mobile` with `Windows Phone`, `Windows Mobile` or `IEMobile` in the UA, `desktop` without
+  - macOS: `desktop`
 
   A Client Hints `mobile: false` alone sets no value.
 
@@ -246,9 +256,10 @@ Runs down to **IE 9**.
 
 | Feature | Browsers | Elsewhere |
 | --- | --- | --- |
-| Client Hints | Chrome 90, Edge 90, Opera 76 | UA string only · `highEntropyValues` is `null` |
+| Client Hints | Chrome 90, Edge 90, Opera 76 | UA string and the system's fonts · `highEntropyValues` is `null` |
 | `Promise` (`ready`, `gpuReady`) | Chrome 32, Edge 12, Firefox 29, Safari 8 | Object with only `then`, `catch`, `finally` · runs its callback at once |
 | `SharedWorker` (`os.version`, `device`, `highEntropyValues` in Android's "Desktop site") | Chrome 148, Samsung Internet 31, Firefox 33 | `''`, `tablet`, a desktop's values |
+| `OffscreenCanvas` (`os.version` by fonts in a worker) | Chrome 69, Edge 79, Firefox 105, Safari 16.4 | `''` on macOS, `'10'` on Windows |
 | `display-mode` media query (`standalone` outside iOS) | Chrome 42, Edge 79, Firefox 47, Safari 13 | `false` |
 | WebGL (`gpu.vendor`, `gpu.renderer`) | Chrome 9, Firefox 4, Safari 5.1, IE 11 | `''` |
 | WebGPU (`gpu.architecture`, `gpu.device`, `gpu.description`) | Chrome 113, Edge 113, Safari 26, Firefox 141 (Windows), 147 (macOS on Apple silicon) | `''` |
