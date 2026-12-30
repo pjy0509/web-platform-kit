@@ -5,7 +5,7 @@ import {resolvedThenable} from "./utils/common/resolved-thenable";
 import {compareVersion} from "./utils/common/version";
 import {gpu, startGPU} from "./utils/gpu/start-gpu";
 import {invalidateCache, state} from "./utils/state";
-import {Browsers, Devices, Engines, GPU, HighEntropyValues, InAppBrowsers, NameVersionPair, OS, PlatformKitInstance} from "./utils/types";
+import {Browsers, Devices, Engines, GPU, HighEntropyValues, InAppBrowsers, NameVersionPair, OS, OSInfo, PlatformKitInstance} from "./utils/types";
 import {parseDevice} from "./utils/user-agent/device";
 import {parseInAppBrowser} from "./utils/user-agent/in-app-browser";
 import {getParsedCache} from "./utils/user-agent/parse";
@@ -63,7 +63,7 @@ const PlatformKit: PlatformKitInstance = {
         return state.originalHighEntropyValues !== null ? state.originalHighEntropyValues : state.highEntropyValues;
     },
 
-    get os(): NameVersionPair<OS> {
+    get os(): OSInfo {
         return getParsedCache().os;
     },
 
@@ -131,6 +131,7 @@ export type {
     HighEntropyValues,
     GPU,
     NameVersionPair,
+    OSInfo,
     PlatformKitInstance,
 } from "./utils/types";
 

@@ -1,9 +1,9 @@
 import {USER_AGENT} from "./common/get-global";
-import {Browsers, Devices, Engines, HighEntropyValues, NameVersionPair, OS} from "./types";
+import {Browsers, Devices, Engines, HighEntropyValues, NameVersionPair, OS, OSInfo} from "./types";
 
 export interface ParsedCache {
     userAgent: string;
-    os: NameVersionPair<OS>;
+    os: OSInfo;
     browser: NameVersionPair<Browsers>;
     engine: NameVersionPair<Engines>;
 }
@@ -13,6 +13,8 @@ interface State {
     parsedCache: ParsedCache | null;
     hintedOSName: OS | undefined;
     hintedOSVersion: string | undefined;
+    // `undefined` where no hint decides it.
+    hintedOSVersionAmbiguous: boolean | undefined;
     hintedBrowserName: Browsers | undefined;
     hintedBrowserVersion: string | undefined;
     hintedEngineVersion: string | undefined;
@@ -29,6 +31,7 @@ export const state: State = {
     parsedCache: null,
     hintedOSName: undefined,
     hintedOSVersion: undefined,
+    hintedOSVersionAmbiguous: undefined,
     hintedBrowserName: undefined,
     hintedBrowserVersion: undefined,
     hintedEngineVersion: undefined,
@@ -43,6 +46,7 @@ export function invalidateCache(): void {
 
     state.hintedOSName = undefined;
     state.hintedOSVersion = undefined;
+    state.hintedOSVersionAmbiguous = undefined;
     state.hintedBrowserName = undefined;
     state.hintedBrowserVersion = undefined;
     state.hintedEngineVersion = undefined;

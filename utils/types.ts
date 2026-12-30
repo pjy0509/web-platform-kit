@@ -76,7 +76,7 @@ export interface PlatformKitInstance {
      * the system's fonts, which can take nearly a second. They give the major version alone (`'15'`,
      * `'26'`); what they do not tell stays the UA's (`'10.15.7'`, `'10'`).
      */
-    get os(): NameVersionPair<OS>;
+    get os(): OSInfo;
 
     /**
      * The browser: `'chrome'`, `'safari'`, `'edge'`, `'firefox'`, `'opera'`, `'ie'`, `'samsung'` or
@@ -243,4 +243,17 @@ export interface GPU {
 export interface NameVersionPair<T> {
     readonly name: T;
     readonly version: string;
+}
+
+export interface OSInfo extends NameVersionPair<OS> {
+    /**
+     * `true` where the browser sends this `version` on several versions of the system, and neither the
+     * fonts nor the Client Hints tell which: macOS `'10.15.7'`, Windows `'10'`, Android `'10'`,
+     * iOS `'18.7'`.
+     *
+     * @remarks
+     * `false` does not promise that `version` is right. Its first read can measure the fonts, as that
+     * of `version` does.
+     */
+    readonly versionAmbiguous: boolean;
 }

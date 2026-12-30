@@ -28,7 +28,7 @@ npm install web-platform-kit
 | `PlatformKit.userAgent` | `string` (get/set) | UA string in use · setting a string parses it |
 | `PlatformKit.reset()` | `void` | Restores the real UA and requests Client Hints again |
 | `PlatformKit.highEntropyValues` | `HighEntropyValues \| null` | Client Hints the browser sent (frozen snapshot) · `null` if none |
-| `PlatformKit.os` | `NameVersionPair<OS>` | Operating system |
+| `PlatformKit.os` | `OSInfo` | Operating system |
 | `PlatformKit.browser` | `NameVersionPair<Browsers>` | Browser |
 | `PlatformKit.engine` | `NameVersionPair<Engines>` | Rendering engine |
 | `PlatformKit.device` | `Devices` | Device form factor |
@@ -48,6 +48,7 @@ npm install web-platform-kit
 | `Devices` | `'unknown' \| 'mobile' \| 'tablet' \| 'desktop'` |
 | `InAppBrowsers` | `'kakaotalk' \| 'line' \| 'instagram' \| 'facebook' \| 'naver' \| 'daum' \| 'band' \| 'wechat' \| 'twitter' \| 'tiktok' \| 'threads' \| 'linkedin' \| 'snapchat' \| 'google' \| 'whatsapp' \| 'bing' \| 'alipay' \| 'zalo' \| 'klarna' \| 'kakaostory'` |
 | `NameVersionPair<T>` | `{ name: T, version: string }` · an unknown `version` is `''` |
+| `OSInfo` | `NameVersionPair<OS> & { versionAmbiguous: boolean }` · see [Ambiguous OS versions](#ambiguous-os-versions) |
 | `HighEntropyValues` | See [Client Hints](#client-hints) |
 | `HighEntropyBrand` | `{ brand: string, version: string }` |
 | `GPU` | See [GPU](#gpu) |
@@ -59,7 +60,7 @@ npm install web-platform-kit
 ```js
 import PlatformKit from 'web-platform-kit'
 
-console.log(PlatformKit.os)      // { name: 'ios', version: '17.4' }
+console.log(PlatformKit.os)      // { name: 'ios', version: '17.4', versionAmbiguous: false }
 console.log(PlatformKit.browser) // { name: 'safari', version: '17.4' }
 console.log(PlatformKit.device)  // 'mobile'
 
@@ -107,12 +108,11 @@ console.log(PlatformKit.browser.name, PlatformKit.browser.version)
 
 ```ts
 import PlatformKit, {
-  type OS,
   type InAppBrowsers,
-  type NameVersionPair,
+  type OSInfo,
 } from 'web-platform-kit'
 
-const os: NameVersionPair<OS> = PlatformKit.os
+const os: OSInfo = PlatformKit.os
 const host: InAppBrowsers | null = PlatformKit.inAppBrowser
 
 function isModernSafari(): boolean {
@@ -121,7 +121,7 @@ function isModernSafari(): boolean {
 }
 ```
 
-The exported types are `OS`, `Browsers`, `Engines`, `Devices`, `InAppBrowsers`, `NameVersionPair<T>`, `HighEntropyValues`, `HighEntropyBrand`, `GPU` and `PlatformKitInstance` (the singleton).
+The exported types are `OS`, `Browsers`, `Engines`, `Devices`, `InAppBrowsers`, `NameVersionPair<T>`, `OSInfo`, `HighEntropyValues`, `HighEntropyBrand`, `GPU` and `PlatformKitInstance` (the singleton).
 
 ## Client Hints
 
@@ -138,8 +138,8 @@ Client Hints refine these values:
 Client Hints are not available in Safari, in Firefox and on HTTP pages. The UA string of macOS 11 and later is mostly that of macOS 10.15, and the UA string of Windows 11 is that of Windows 10. There, `os.version` is detected by measuring the system's fonts on a canvas.
 
 - It is the major version only: `'11'`–`'15'`, `'26'` and `'27'` for macOS, `'10'` and `'11'` for Windows. On macOS 10.15 it is the version of the UA string.
-- The fonts are measured once, on the first access to `os.version`. This can take nearly a second, depending on the environment. Nothing is measured at import.
-- Where it cannot be detected, it is the version of the UA string: `'10.15.7'` on macOS (`'10.15'` in Firefox), `'10'` on Windows. This applies to workers without a canvas, browsers that hide fonts, and Firefox 61 and earlier on Windows 11.
+- The fonts are measured once, on the first access to `os.version` or `os.versionAmbiguous`. This can take nearly a second, depending on the environment. Nothing is measured at import.
+- Where it cannot be detected, it is the version of the UA string: `'10.15.7'` on macOS (`'10.15'` in Firefox), `'10'` on Windows. This applies to workers without a canvas, browsers that hide fonts, and frames with `display: none` in Firefox 103 and earlier.
 - macOS 11.0–11.6.1 can be detected as 10.15.
 - In browsers with Client Hints, it changes to the version of the hints after `ready`. In Chrome 90–92 (macOS) and Chrome 90–94 (Windows), the fonts are used after `ready` too.
 
@@ -162,6 +162,28 @@ PlatformKit.highEntropyValues
 
 On engines without `Promise` (IE 9–11 and others), `ready` is an object with only `then`, `catch` and `finally`, which runs its callback at once. `whenReady(callback)` is used the same way on every engine.
 
+## Ambiguous OS versions
+
+Where the browser sends the same value on several versions of the OS, and neither the fonts nor Client Hints tell them apart, `os.versionAmbiguous` is `true`.
+
+```js
+const { version, versionAmbiguous } = PlatformKit.os
+
+if (versionAmbiguous) {
+  // version can differ from the real OS version
+}
+```
+
+| `os.version` | `true` in |
+| --- | --- |
+| macOS `'10.15.7'`, `'10.15.6'`, `'10.15'`, `'10.16'`, `'10.16.0'` | Environments where the fonts do not tell |
+| Windows `'10'` | Environments where the fonts do not tell |
+| Android `'10'` | Chrome 110, Samsung Internet 24 and later, and web views of apps that target Android 17, before `ready` and on HTTP pages · Firefox 122 and later |
+| iOS `'18.6'`, `'18.7'` | Web views · Firefox 147 and later |
+
+- `false` does not mean that `os.version` is exact. It is also `false` where macOS 11.0–11.6.1 is detected as 10.15, and where Firefox on iPad sends another version.
+- With `userAgent` set, `versionAmbiguous` is based on the string alone. It is `true` for the UA string of Windows 11.
+
 ## Parsing another UA string
 
 Setting `userAgent` parses that string alone. Client Hints, version detection by fonts and the iPadOS re-classification do not apply, and `ready` resolves at once.
@@ -170,7 +192,7 @@ Setting `userAgent` parses that string alone. Client Hints, version detection by
 PlatformKit.userAgent = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) ' +
   'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36'
 
-console.log(PlatformKit.os)      // { name: 'android', version: '14' }
+console.log(PlatformKit.os)      // { name: 'android', version: '14', versionAmbiguous: false }
 console.log(PlatformKit.browser) // { name: 'chrome', version: '124.0' }
 
 PlatformKit.reset() // back to the real UA

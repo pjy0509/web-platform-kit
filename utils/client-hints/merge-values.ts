@@ -1,8 +1,10 @@
 import {ANDROID_DESKTOP_SITE, USER_AGENT, USER_AGENT_DATA} from "../common/get-global";
 import {resolvedThenable} from "../common/resolved-thenable";
 import {isRecord} from "../common/type-guards";
+import {compareVersion} from "../common/version";
 import {ParsedCache, state} from "../state";
 import {HighEntropyBrand, HighEntropyValues, NameVersionPair, OS} from "../types";
+import {parseEngine} from "../user-agent/engine";
 import {isFoldable} from "../user-agent/foldable";
 import {parseOS} from "../user-agent/os";
 import {getParsedCache} from "../user-agent/parse";
@@ -126,8 +128,22 @@ export function parseFromHighEntropyValues(): Promise<void> {
                         const windowsVersion: string = os.version === '10' ? resolveWindowsPlatformVersion(platformVersion) : '';
 
                         if (windowsVersion !== '') state.hintedOSVersion = windowsVersion;
+
+                        // Browser:     Chromium browsers (Windows)
+                        // Version:     90 ≤ v ≤ 94
+                        // Bug:         `platformVersion` is 10 on Windows 11 too.
+                        // Rationale:   So the fonts decide there. Run on 94 and 95.
+                        // Sources:     https://github.com/chromium/chromium/blob/95.0.4638.54/components/embedder_support/user_agent_utils.cc#L245-L246
+                        if (os.version === '10' && platformVersion !== '' && compareVersion(parseEngine().version, '95') >= 0) state.hintedOSVersionAmbiguous = windowsVersion === '';
                     } else if (platformVersion !== '') {
                         state.hintedOSVersion = resolveHintVersion(os.version, platformVersion);
+
+                        // Browser:     Chromium browsers (macOS)
+                        // Version:     90 ≤ v ≤ 92
+                        // Bug:         `platformVersion` is 10.15.7 on every later macOS too.
+                        // Rationale:   So the fonts decide there. Run on 92 and 93. 10.16 names no macOS in any version.
+                        // Sources:     https://github.com/chromium/chromium/blob/93.0.4577.82/components/embedder_support/user_agent_utils.cc#L148-L154
+                        if (os.name !== 'macos' || compareVersion(parseEngine().version, '93') >= 0) state.hintedOSVersionAmbiguous = /^10\.16(?:\.|$)/.test(platformVersion);
                     }
                 }
 

@@ -3,6 +3,7 @@ import {resolvedThenable} from "../common/resolved-thenable";
 import {isRecord} from "../common/type-guards";
 import {state} from "../state";
 import {HighEntropyValues} from "../types";
+import {isAndroidVersionAmbiguous} from "../user-agent/ambiguous-version";
 import {isFoldable} from "../user-agent/foldable";
 import {HIGH_ENTROPY_HINTS} from "./merge-values";
 import {shapeHighEntropyValues} from "./shape-values";
@@ -26,7 +27,10 @@ function mergeOriginalUserAgent(original: OriginalUserAgent | null | undefined):
 
     if (matched === null) return;
 
-    state.hintedOSVersion = (values !== null && values.platformVersion) || matched[1];
+    const platformVersion: string = values !== null ? values.platformVersion : '';
+
+    state.hintedOSVersion = platformVersion || matched[1];
+    state.hintedOSVersionAmbiguous = platformVersion === '' && isAndroidVersionAmbiguous(original.userAgent);
 
     // Firefox says `Mobile` on tablets too.
     if ((values !== null && isFoldable(values.model)) || (/\bmobile\b/i.test(original.userAgent) && !/firefox/i.test(original.userAgent))) state.hintedDevice = 'mobile';

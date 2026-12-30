@@ -157,6 +157,40 @@ for (const [name, ua, os, browser, engine, device, webview = false, app = null] 
     report(name, [pair(kit.os), pair(kit.browser), pair(kit.engine), kit.device, kit.webview, kit.inAppBrowser].join(', '), [os, browser, engine, device, webview, app].join(', '));
 }
 
+for (const [name, ua, expected] of [
+    ['Chrome, Windows', WINDOWS + ' Chrome/143.0.0.0 Safari/537.36', '10 true'],
+    ['Internet Explorer 11', 'Mozilla/5.0 (Windows NT 10.0; WOW64; Trident/7.0; rv:11.0) like Gecko', '10 true'],
+    ['Edge Legacy', WINDOWS + ' Chrome/64.0.3282.140 Safari/537.36 Edge/18.17763', '10 false'],
+    ['Windows 7', 'Mozilla/5.0 (Windows NT 6.1) ' + BLINK + ' Chrome/109.0.0.0 Safari/537.36', '7 false'],
+    ['Safari, macOS', MAC + WEBKIT + ' Version/26.2 Safari/605.1.15', '10.15.7 true'],
+    ['Safari 14.0', MAC.replace('10_15_7', '10_15_6') + WEBKIT + ' Version/14.0.3 Safari/605.1.15', '10.15.6 true'],
+    ['Firefox, macOS', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:146.0) Gecko/20100101 Firefox/146.0', '10.15 true'],
+    ['macOS 10.14', MAC.replace('10_15_7', '10_14_6') + WEBKIT + ' Version/14.1.2 Safari/605.1.15', '10.14.6 false'],
+    ['macOS 11.6.2, Chrome 89', MAC.replace('10_15_7', '11_6_2') + BLINK + ' Chrome/89.0.4389.90 Safari/537.36', '11.6.2 false'],
+    ['Chrome, Android', ANDROID + ' Chrome/143.0.0.0 Mobile Safari/537.36', '10 true'],
+    ['web view of an app that targets Android 17', ANDROID.replace('; K)', '; K; wv)') + ' Version/4.0 Chrome/159.0.0.0 Mobile Safari/537.36', '10 true'],
+    ['Android 10 with a model', ANDROID.replace('; K)', '; KFTRWI)') + ' Chrome/109.0.0.0 Safari/537.36', '10 false'],
+    ['Android 10 on a phone whose name begins with K', ANDROID.replace('; K)', '; K 30)') + ' Chrome/109.0.0.0 Mobile Safari/537.36', '10 false'],
+    ['Firefox 121, Android 10', 'Mozilla/5.0 (Android 10; Mobile; rv:121.0) Gecko/121.0 Firefox/121.0', '10 false'],
+    ['Firefox 122, Android 10', 'Mozilla/5.0 (Android 10; Mobile; rv:122.0) Gecko/122.0 Firefox/122.0', '10 true'],
+    ['Firefox, Android 16', 'Mozilla/5.0 (Android 16; Mobile; rv:146.0) Gecko/146.0 Firefox/146.0', '16 false'],
+    ['Safari, iOS 26', IPHONE + ' Version/26.2 Mobile/15E148 Safari/604.1', '26.2 false'],
+    ['Safari, iOS 18.7', IPHONE + ' Version/18.7.5 Mobile/15E148 Safari/604.1', '18.7 false'],
+    ['web view, iOS', IPHONE + ' Mobile/15E148', '18.7 true'],
+    ['web view that says 18.6', IPHONE.replace('18_7', '18_6') + ' Mobile/15E148', '18.6 true'],
+    ['web view, iOS 18.5', IPHONE.replace('18_7', '18_5') + ' Mobile/15E148', '18.5 false'],
+    ['web view, iOS 18.7.1', IPHONE.replace('18_7', '18_7_1') + ' Mobile/15E148', '18.7.1 false'],
+    ['Firefox, iOS', IPHONE + ' FxiOS/162.1 Mobile/15E148 Safari/605.1.15', '18.7 true'],
+    ['`Version/` at the end, iOS', IPHONE + ' Mobile/15E148 YaBrowser/26.4.3.680.10 Safari/604.1 Version/26.5', '18.7 true'],
+    ['Facebook, iOS 18.7', IPHONE + ' Mobile/15E148 [FBAN/FBIOS;FBAV/540.0.0;FBDV/iPhone15,2;FBSN/iOS;FBSV/18.7]', '18.7 false'],
+    ['Instagram, iOS 18.7', IPHONE + ' Mobile/15E148 Instagram 410.0.0 (iPhone15,2; iOS 18_7; en_US)', '18.7 false'],
+    ['Linux', 'Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0', ' false'],
+    ['an empty string', '', ' false'],
+]) {
+    kit.userAgent = ua;
+    report('versionAmbiguous: ' + name, kit.os.version + ' ' + kit.os.versionAmbiguous, expected);
+}
+
 for (const [lhs, rhs, expected] of VERSIONS) report(`compareVersion('${lhs}', '${rhs}')`, String(kit.compareVersion(lhs, rhs)), String(expected));
 
 // Safari 5.1 refuses such a setter in strict mode, and with it the whole bundle.

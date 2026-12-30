@@ -28,7 +28,7 @@ npm install web-platform-kit
 | `PlatformKit.userAgent` | `string` (get/set) | 현재 사용하는 UA 문자열 · 지정하면 해당 문자열 파싱 |
 | `PlatformKit.reset()` | `void` | 실제 UA로 복원 · Client Hints 다시 요청 |
 | `PlatformKit.highEntropyValues` | `HighEntropyValues \| null` | 브라우저가 보낸 Client Hints(동결된 스냅샷) · 없으면 `null` |
-| `PlatformKit.os` | `NameVersionPair<OS>` | 운영체제 |
+| `PlatformKit.os` | `OSInfo` | 운영체제 |
 | `PlatformKit.browser` | `NameVersionPair<Browsers>` | 브라우저 |
 | `PlatformKit.engine` | `NameVersionPair<Engines>` | 렌더링 엔진 |
 | `PlatformKit.device` | `Devices` | 디바이스 형태 |
@@ -48,6 +48,7 @@ npm install web-platform-kit
 | `Devices` | `'unknown' \| 'mobile' \| 'tablet' \| 'desktop'` |
 | `InAppBrowsers` | `'kakaotalk' \| 'line' \| 'instagram' \| 'facebook' \| 'naver' \| 'daum' \| 'band' \| 'wechat' \| 'twitter' \| 'tiktok' \| 'threads' \| 'linkedin' \| 'snapchat' \| 'google' \| 'whatsapp' \| 'bing' \| 'alipay' \| 'zalo' \| 'klarna' \| 'kakaostory'` |
 | `NameVersionPair<T>` | `{ name: T, version: string }` · 알 수 없는 `version`은 `''` |
+| `OSInfo` | `NameVersionPair<OS> & { versionAmbiguous: boolean }` · [모호한 OS 버전](#모호한-os-버전) 참조 |
 | `HighEntropyValues` | [Client Hints](#client-hints) 참조 |
 | `HighEntropyBrand` | `{ brand: string, version: string }` |
 | `GPU` | [GPU](#gpu) 참조 |
@@ -59,7 +60,7 @@ npm install web-platform-kit
 ```js
 import PlatformKit from 'web-platform-kit'
 
-console.log(PlatformKit.os)      // { name: 'ios', version: '17.4' }
+console.log(PlatformKit.os)      // { name: 'ios', version: '17.4', versionAmbiguous: false }
 console.log(PlatformKit.browser) // { name: 'safari', version: '17.4' }
 console.log(PlatformKit.device)  // 'mobile'
 
@@ -107,12 +108,11 @@ console.log(PlatformKit.browser.name, PlatformKit.browser.version)
 
 ```ts
 import PlatformKit, {
-  type OS,
   type InAppBrowsers,
-  type NameVersionPair,
+  type OSInfo,
 } from 'web-platform-kit'
 
-const os: NameVersionPair<OS> = PlatformKit.os
+const os: OSInfo = PlatformKit.os
 const host: InAppBrowsers | null = PlatformKit.inAppBrowser
 
 function isModernSafari(): boolean {
@@ -121,7 +121,7 @@ function isModernSafari(): boolean {
 }
 ```
 
-export하는 타입은 `OS`, `Browsers`, `Engines`, `Devices`, `InAppBrowsers`, `NameVersionPair<T>`, `HighEntropyValues`, `HighEntropyBrand`, `GPU`, `PlatformKitInstance`(싱글톤)입니다.
+export하는 타입은 `OS`, `Browsers`, `Engines`, `Devices`, `InAppBrowsers`, `NameVersionPair<T>`, `OSInfo`, `HighEntropyValues`, `HighEntropyBrand`, `GPU`, `PlatformKitInstance`(싱글톤)입니다.
 
 ## Client Hints
 
@@ -138,8 +138,8 @@ Client Hints로 보정하는 값은 다음과 같습니다.
 Safari, Firefox, HTTP 페이지에서는 Client Hints를 사용할 수 없습니다. macOS 11 이상의 UA 문자열은 대부분 macOS 10.15와 같고, Windows 11의 UA 문자열은 Windows 10과 같습니다. 이때 `os.version`은 시스템 글꼴의 너비를 canvas로 측정해 감지합니다.
 
 - 주 버전만 반환합니다. macOS는 `'11'`–`'15'`, `'26'`, `'27'`, Windows는 `'10'`, `'11'`입니다. macOS 10.15는 UA 문자열의 버전을 그대로 반환합니다.
-- `os.version`에 처음 접근할 때 한 번만 측정합니다. 환경에 따라 1초 가까이 걸릴 수 있습니다. import할 때는 측정하지 않습니다.
-- 감지하지 못하면 UA 문자열의 버전을 그대로 반환합니다. macOS는 `'10.15.7'`(Firefox는 `'10.15'`), Windows는 `'10'`입니다. canvas가 없는 워커, 글꼴을 숨기는 브라우저, Windows 11의 Firefox 61 이하가 이에 해당합니다.
+- `os.version`이나 `os.versionAmbiguous`에 처음 접근할 때 한 번만 측정합니다. 환경에 따라 1초 가까이 걸릴 수 있습니다. import할 때는 측정하지 않습니다.
+- 감지하지 못하면 UA 문자열의 버전을 그대로 반환합니다. macOS는 `'10.15.7'`(Firefox는 `'10.15'`), Windows는 `'10'`입니다. canvas가 없는 워커, 글꼴을 숨기는 브라우저, Firefox 103 이하의 `display: none` 프레임이 이에 해당합니다.
 - macOS 11.0–11.6.1은 10.15로 감지될 수 있습니다.
 - Client Hints가 있는 브라우저에서는 `ready` 이후에 Client Hints의 버전으로 바뀝니다. Chrome 90–92(macOS)와 Chrome 90–94(Windows)에서는 `ready` 이후에도 글꼴로 감지합니다.
 
@@ -162,6 +162,28 @@ PlatformKit.highEntropyValues
 
 `Promise`가 없는 엔진(IE 9–11 등)에서 `ready`는 `then`, `catch`, `finally`만 있는 객체이며, 콜백을 바로 실행합니다. `whenReady(callback)`는 모든 엔진에서 같은 방식으로 사용합니다.
 
+## 모호한 OS 버전
+
+브라우저가 여러 OS 버전에서 같은 값을 보내고 글꼴과 Client Hints로도 구분하지 못하면 `os.versionAmbiguous`는 `true`입니다.
+
+```js
+const { version, versionAmbiguous } = PlatformKit.os
+
+if (versionAmbiguous) {
+  // version이 실제 OS 버전과 다를 수 있음
+}
+```
+
+| `os.version` | `true`인 환경 |
+| --- | --- |
+| macOS `'10.15.7'`, `'10.15.6'`, `'10.15'`, `'10.16'`, `'10.16.0'` | 글꼴로 감지하지 못하는 환경 |
+| Windows `'10'` | 글꼴로 감지하지 못하는 환경 |
+| Android `'10'` | Chrome 110, Samsung Internet 24 이상과 Android 17을 대상으로 한 앱의 웹뷰에서 `ready` 이전과 HTTP 페이지 · Firefox 122 이상 |
+| iOS `'18.6'`, `'18.7'` | 웹뷰 · Firefox 147 이상 |
+
+- `false`는 `os.version`이 정확하다는 뜻이 아닙니다. macOS 11.0–11.6.1이 10.15로 감지되거나 iPad의 Firefox가 다른 버전을 보내도 `false`입니다.
+- `userAgent`를 지정하면 문자열만으로 `versionAmbiguous`를 정합니다. Windows 11의 UA 문자열에서는 `true`입니다.
+
 ## 다른 UA 문자열 파싱
 
 `userAgent`에 문자열을 지정하면 해당 문자열만으로 파싱합니다. Client Hints 보정, 글꼴로 버전 감지, iPadOS 재분류는 적용되지 않고, `ready`는 바로 이행됩니다.
@@ -170,7 +192,7 @@ PlatformKit.highEntropyValues
 PlatformKit.userAgent = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) ' +
   'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36'
 
-console.log(PlatformKit.os)      // { name: 'android', version: '14' }
+console.log(PlatformKit.os)      // { name: 'android', version: '14', versionAmbiguous: false }
 console.log(PlatformKit.browser) // { name: 'chrome', version: '124.0' }
 
 PlatformKit.reset() // 실제 UA로 복원
