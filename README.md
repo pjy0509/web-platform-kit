@@ -139,7 +139,7 @@ Client Hints are not available in Safari, in Firefox and on HTTP pages. The UA s
 
 - It is the major version only: `'11'`–`'15'`, `'26'` and `'27'` for macOS, `'8.1'`, `'10'` and `'11'` for Windows. On macOS 10.15 and Windows 8 it is the version of the UA string.
 - The fonts are measured once, on the first access to `os.version` or `os.versionAmbiguous`. This can take nearly a second, depending on the environment. Nothing is measured at import.
-- Where it cannot be detected, it is the version of the UA string: `'10.15.7'` on macOS (`'10.15'` in Firefox), `'10'` or `'8'` on Windows. This applies to workers without a canvas, browsers that hide fonts, and frames with `display: none` in Firefox 103 and earlier. Where the UA string names Windows 8.1 or earlier, the hints name Windows 11 and the fonts cannot be measured, it is `'11'` after `ready`.
+- Where it cannot be detected, it is the version of the UA string: `'10.15.7'` on macOS (`'10.15'` in Firefox), `'10'` or `'8'` on Windows. This applies to workers without a canvas, browsers that hide fonts, and, until they are shown, frames with `display: none` in Firefox 103 and earlier. Where the UA string names Windows 8.1 or earlier, the hints name Windows 11 and the fonts cannot be measured, it is `'11'` after `ready`.
 - macOS 11.0–11.6.1 can be detected as 10.15.
 - In browsers with Client Hints, it changes to the version of the hints after `ready`. In Chrome 90–92 (macOS), Chrome 90–94 (Windows), apps that send `10.16` as the macOS version, web views up to Chromium 111 that send the UA string of Windows 8, and browsers and web views that send Windows 8.1 or earlier in the UA string but Windows 11 in the hints, the fonts are used after `ready` too.
 

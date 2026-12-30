@@ -139,7 +139,7 @@ Safari, Firefox, HTTP 페이지에서는 Client Hints를 사용할 수 없습니
 
 - 주 버전만 반환합니다. macOS는 `'11'`–`'15'`, `'26'`, `'27'`, Windows는 `'8.1'`, `'10'`, `'11'`입니다. macOS 10.15와 Windows 8은 UA 문자열의 버전을 그대로 반환합니다.
 - `os.version`이나 `os.versionAmbiguous`에 처음 접근할 때 한 번만 측정합니다. 환경에 따라 1초 가까이 걸릴 수 있습니다. import할 때는 측정하지 않습니다.
-- 감지하지 못하면 UA 문자열의 버전을 그대로 반환합니다. macOS는 `'10.15.7'`(Firefox는 `'10.15'`), Windows는 `'10'`이나 `'8'`입니다. canvas가 없는 워커, 글꼴을 숨기는 브라우저, Firefox 103 이하의 `display: none` 프레임이 이에 해당합니다. UA 문자열은 Windows 8.1 이하이고 Client Hints는 Windows 11인데 글꼴을 측정할 수 없으면 `ready` 이후에 `'11'`을 반환합니다.
+- 감지하지 못하면 UA 문자열의 버전을 그대로 반환합니다. macOS는 `'10.15.7'`(Firefox는 `'10.15'`), Windows는 `'10'`이나 `'8'`입니다. canvas가 없는 워커, 글꼴을 숨기는 브라우저, Firefox 103 이하에서 `display: none`인 동안의 프레임이 이에 해당합니다. UA 문자열은 Windows 8.1 이하이고 Client Hints는 Windows 11인데 글꼴을 측정할 수 없으면 `ready` 이후에 `'11'`을 반환합니다.
 - macOS 11.0–11.6.1은 10.15로 감지될 수 있습니다.
 - Client Hints가 있는 브라우저에서는 `ready` 이후에 Client Hints의 버전으로 바뀝니다. Chrome 90–92(macOS), Chrome 90–94(Windows), macOS 버전을 `10.16`으로 보내는 앱, Windows 8의 UA 문자열을 보내는 Chromium 111 이하의 웹뷰, UA 문자열은 Windows 8.1 이하이고 Client Hints는 Windows 11인 브라우저와 웹뷰에서는 `ready` 이후에도 글꼴로 감지합니다.
 

@@ -595,6 +595,18 @@ const CASES = [
             const {kit, count} = measured(MACS['26'], environment);
             report('fonts: ' + name, [told(kit.os), count.canvases].join(), expected);
         }
+        // Firefox to 103 in a frame that is `display: none`: the failed measurement is not kept, the first one that works is.
+        for (const [name, ua, widths, before, after] of [['Windows 11', FIREFOX('103.0'), WINDOWS_11, '10?', '11'], ['macOS 14', FIREFOX_MAC, MACS['14'], '10.15?', '14']]) {
+            let hidden = true;
+            let canvases = 0;
+            const context = {_font: '', get font() { return this._font; }, set font(value) { if (hidden) throw new Error('hidden'); this._font = value; }, measureText(text) { return {width: widths(this._font, text)}; }};
+            const {kit} = load({ua, globals: {document: {createElement: () => ({getContext: () => { canvases++; return context; }})}}});
+            const first = told(kit.os);
+            hidden = false;
+            const shown = told(kit.os);
+            const untilShown = canvases;
+            report('a hidden frame that is shown, ' + name, [first, shown, told(kit.os), canvases - untilShown].join(), [before, after, after, 0].join());
+        }
         {
             const {kit} = measured(WINDOWS_11, {ua: WINDOWS_8('Chrome/140.0.0.0').replace('6.2', '6.1'), hints: chromium('Windows', '19.0.0', '140'), globals: {document: undefined}});
             const first = told(kit.os);

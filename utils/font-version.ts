@@ -96,8 +96,9 @@ function readFontVersion(os: NameVersionPair<OS>, engine: NameVersionPair<Engine
         // Browser:     Firefox
         // Version:     v < 104
         // Bug:         In a frame that is `display: none` a canvas throws as soon as its font is set.
-        // Rationale:   Run on 86, 87, 103 and 104.
+        // Rationale:   So nothing is kept, and the next read measures again. Run on 86, 87, 103 and 104.
         // Sources:     https://github.com/mozilla-firefox/firefox/blob/FIREFOX_102_0_RELEASE/dom/canvas/CanvasRenderingContext2D.cpp
+        return '';
     }
 
     fontVersions[os.name] = fontVersion;
